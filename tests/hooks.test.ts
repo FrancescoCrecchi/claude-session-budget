@@ -86,3 +86,19 @@ test('counting: each request adds the session cost it moved, at the bar it read'
   const status = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
   expect(JSON.stringify(status)).toContain('(this session)')
 })
+
+test('the log goes to the plugin data folder, and nowhere else when the engine does not name it', async ($, on) => {
+  const w = world(on, { [`s:${SID}`]: overQuota(12) })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'budget', args: '5%', origin: PERSON, presentation: PRESENTATION })
+  expect(w.written.length > 0).toBe(true)
+  expect(w.written.every(p => p.startsWith('/home/someone/.claude/plugins/data/session-budget/log/'))).toBe(true)
+})
+
+test('without the data folder call, a plugin loaded from a folder writes no log', async ($, on) => {
+  const w = world(on, { [`s:${SID}`]: overQuota(12) }, {}, () => 500, false)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const out = await $.command.run({ command: 'budget', args: '5%', origin: PERSON, presentation: PRESENTATION })
+  expect(out.text).toContain('quota set to 5%')
+  expect(w.written).toEqual([])
+})

@@ -14,6 +14,7 @@ import { account, observeFable } from './lib/account'
 import { apply, HELP, parseArgs } from './lib/command'
 import { figures, type Figures } from './lib/points'
 import { stepUsd } from './lib/prices'
+import { dataDirFor } from './lib/paths'
 import { DEFAULTS, view, type Config, type View } from './lib/quota'
 import { asRec, newRec, type Rec } from './lib/record'
 import * as t from './lib/text'
@@ -41,7 +42,6 @@ const paneAtom = atom({ plugin: 'session-budget', key: 'pane' } as const, null a
 let mode: Mode = 'dry-run'
 let cfg: Config = DEFAULTS
 let sid = ''
-let home = ''
 let dataDir = ''
 let rec: Rec | null = null
 let others: Rec[] = []
@@ -109,14 +109,20 @@ function save($: EngineInterface) {
 
 async function load($: EngineInterface, cwd: string) {
   sid = await $.session.id()
-  home = (await $.env.get('HOME')) ?? ''
   try {
     // the plugin's own data folder, kept across updates; the call only names it (and makes it)
     dataDir = (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA ?? ''
   } catch {
     dataDir = ''
   }
-  if (!dataDir && home) dataDir = `${home}/.claude/${NAME}`
+  if (!dataDir) {
+    // an engine without that call: the same folder, from where the plugin is installed
+    try {
+      dataDir = dataDirFor($.plugin.root)
+    } catch {
+      dataDir = ''
+    }
+  }
   const now = await $.clock.now()
   rec = asRec(await $.store.get(KEY + sid)) ?? newRec(sid, cwd, now)
   // count what the session spends from now on; keep counting across a reload in the same week

@@ -23,10 +23,10 @@ The spike mods were two throwaway mods, not part of this repository:
 | b | `turn.step` usage and model per request, subagents included | **yes, request by request**; the advisor's tokens are not there, but **`$.session.usage().cost` counts them** |
 | c | refuse without calling the model | **verified headless at step 0 of the main loop only**: `{ drop }`, a step answered without `next`, `$.turn.abort` |
 | d | `$.mcp.call` to the app's `get_usage` (Fable bar) | **works** in a desktop session; it also fires the settings hooks' PostToolUse |
-| e | `/budget` out of reach of Claude and of other sessions | Claude: **yes** (the Skill tool refuses a mod's command); a person's prompt reads `composer`, another session's `peer`; a typed `/budget` in the app: pending |
+| e | `/budget` out of reach of Claude and of other sessions | Claude: **yes** (the Skill tool refuses a mod's command); a person's prompt reads `composer`, another session's `peer`; a typed `/budget` in the app: **passes** as the person's |
 | f | resume after `/budget +N%` with `$.prompt.submit` | **verified headless**, with a timer (see below) |
 | g | `$.store` shared by sessions running in parallel | **verified headless**: live and lossless across processes; **no versioned writes** |
-| h | a row above the prompt in the desktop app | **asked for**: the app requests `AbovePrompt` when it shows the session |
+| h | a row above the prompt in the desktop app | **drawn**: the app requests `AbovePrompt` when it shows the session, and shows the row above the prompt box |
 
 ## a. The plan's bar in a desktop session
 
@@ -122,10 +122,9 @@ reads `{ kind: 'sdk' }`.
 - The person's answer to a question box in the desktop app (a button) reached
   `prompt.submit` with origin `composer`; messages from other sessions and
   subagents' reports read `peer`.
-- Still to check in the desktop app: that a typed `/budget` reaches `command.run`
-  at all, the origin it carries (`composer` or `sdk`), and the origin of the same
-  line sent by another session. If the person's Enter and another session's
-  message read the same, origin cannot keep `/budget` to the person.
+- A typed `/budget` in the desktop app reaches `command.run` with an origin in
+  the person's set (`composer`, `sdk`, `bridge`; which one was not logged). Still
+  to check: the origin of the same line sent by another session.
 - The store is a plain JSON file: a model that writes files can edit it. The mod
   can deny tool calls that name it, as a best effort, and the README must say so.
 

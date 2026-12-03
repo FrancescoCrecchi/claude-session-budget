@@ -4,6 +4,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { account, observeFable, type Step } from '../hooks/lib/account'
 import { apply, parseArgs } from '../hooks/lib/command'
 import { figures, type Figures } from '../hooks/lib/points'
+import { dataDirFor } from '../hooks/lib/paths'
 import { DEFAULTS, view } from '../hooks/lib/quota'
 import { newRec, weekOf, type Rec } from '../hooks/lib/record'
 import { parseUsage } from '../hooks/lib/usage'
@@ -334,4 +335,17 @@ test('reads the plan card of the desktop app', () => {
     fable: { value: 9, resetsAt: '2026-12-06T20:59:59.685Z' },
   })
   expect(weekOf('2026-12-06T20:59:59.685Z')?.id).toBe(weekOf(RESET)?.id ?? 'x')
+})
+
+describe('dataDirFor', () => {
+  test('a marketplace install: the folder the engine names', () => {
+    expect(dataDirFor('/home/someone/.claude/plugins/cache/claude-session-budget/session-budget/0.1.1')).toBe(
+      '/home/someone/.claude/plugins/data/session-budget-claude-session-budget',
+    )
+    expect(dataDirFor('/tmp/cfg/plugins/cache/mkt/session-budget/0.1.1/')).toBe('/tmp/cfg/plugins/data/session-budget-mkt')
+  })
+  test('a folder loaded in place: none', () => {
+    expect(dataDirFor('/home/someone/src/claude-session-budget')).toBe('')
+    expect(dataDirFor('')).toBe('')
+  })
 })

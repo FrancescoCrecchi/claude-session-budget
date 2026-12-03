@@ -120,9 +120,9 @@ shared out after the fact. Specifically:
   without the model; a full week stops every session; a prompt is refused;
   `/budget +1%` frees a session and `/budget reset` stops it again; a message
   from another session, or a background task's report, enters and its turn
-  stops at the first request. **Checked only by the tests**: the refused text put
-  back in the desktop app's prompt box, and the origin a `/budget` typed in the
-  desktop app carries.
+  stops at the first request; a `/budget` typed in the desktop app passes as the
+  person's. **Checked only by the tests**: the refused text put back in the
+  desktop app's prompt box.
 
 With an API key there is no weekly bar. Dollar quotas (`/budget 250$`) work
 there instead, over seven-day periods.

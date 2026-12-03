@@ -160,13 +160,13 @@ refused; a delivery entering a stopped session and stopping at its first step.
 - **Claude cannot run them**: the Skill tool refuses a mod's command.
 - **Changes come only from the person.** A typed `/budget` must reach
   `command.run` with an origin that another session's message does not have.
-  This is still to be checked in the Code tab. If it fails, the change commands
-  cannot be kept to the person, and the README must not promise it.
+  A `/budget` typed in the desktop app does (seen with 0.1.0's development
+  build); the same line sent by another session has not been tried live.
 - **Dollar quotas** apply only where there is no `rateLimits` (an API key).
   *(changed in the core)* Such a session counts over seven-day periods of its
   own.
-- *(changed in the core)* Until a typed `/budget` has been seen in the desktop
-  app, changes are accepted only from the origins `composer`, `sdk` and `bridge`.
+- *(changed in the core)* Changes are accepted only from the origins `composer`,
+  `sdk` and `bridge`; a `/budget` typed in the desktop app arrives as one of them.
   Another session's message (`peer`) and the mod's own submissions are refused.
 - **The reserve**: `/budget +X%` with the week full takes X points from the
   reserve (`reserve_pct` minus every grant this week), for that session and this
@@ -182,10 +182,9 @@ own hook. Claude reads the note under the mod's name.
 ## Interface
 
 - **A row above the prompt**: `●●●○○○○○○○ 3.1 / 10 · week ●●●●●●○○○○ 55 / 90`.
-  It has not been drawn in a desktop session yet. The fallback is a toast and
-  a notice.
+  The desktop app draws it above the prompt box (seen with 0.1.0).
 - **`/budget status`** opens a pane with the week's ranking. Whether the desktop
-  app shows panes is the same open question.
+  app shows panes is still open.
 - **Warnings and blocks** appear as notices the model never reads
   (`$.session.append` with `type: "system"`).
 
@@ -201,7 +200,10 @@ own hook. Claude reads the note under the mod's name.
   The mod counts, decides, shows "would stop" notices and writes its decisions
   to a log. `dry-run` is the default.
 - The log is `log/<session id>.log` in the plugin's data folder
-  (`CLAUDE_PLUGIN_DATA`), one file per session.
+  (`CLAUDE_PLUGIN_DATA`), one file per session. An engine without
+  `$.process.hookEnv` (the terminal's 2.1.316) does not name that folder: the
+  mod works it out from the folder it is installed in, and a plugin loaded from a
+  folder in place writes no log. It never writes elsewhere under `~/.claude`.
 - **The decision log** has one line per decision: `<time> <session8> warn|block|
   week-warn|week-block|unblock|command <used>/<limit>`, plus the readings and
   the restarts the mod accepted or refused.

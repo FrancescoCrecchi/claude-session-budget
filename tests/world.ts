@@ -26,7 +26,7 @@ export function overQuota(points: number): Rec {
   return rec
 }
 
-export type World = { aborted: string[]; dropped: string[]; submitted: string[]; filled: string[]; logs: string[]; next: { steps: number } }
+export type World = { aborted: string[]; dropped: string[]; submitted: string[]; filled: string[]; logs: string[]; written: string[]; next: { steps: number } }
 
 /** The engine beneath the plugin: a session at 30% of the week, a cost ledger, a store, a clock. */
 export function world(
@@ -34,8 +34,9 @@ export function world(
   store: Record<string, unknown>,
   files: Record<string, string> = {},
   cost: () => number = () => 500,
+  hookEnv = true,
 ): World & { clock: ReturnType<typeof mock.clock> } {
-  const w: World = { aborted: [], dropped: [], submitted: [], filled: [], logs: [], next: { steps: 0 } }
+  const w: World = { aborted: [], dropped: [], submitted: [], filled: [], logs: [], written: [], next: { steps: 0 } }
   const clock = mock.clock(on, { now: T0 })
   mock.store(on, store)
   mock.env(on, { HOME: '/home/someone' })
@@ -43,7 +44,8 @@ export function world(
   on('command.register', () => ({ value: { command: 'budget' } }))
   on('session.id', () => ({ value: SID }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
-  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/home/someone/.claude/plugins/data/session-budget' } }))
+  // an engine without the call (CLI 2.1.316) has no implementation for it
+  if (hookEnv) on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/home/someone/.claude/plugins/data/session-budget' } }))
   on('session.usage', () => ({
     value: {
       startedAt: T0,
@@ -56,6 +58,7 @@ export function world(
   on('fs.exists', (_, e) => ({ value: e.path in files }))
   on('fs.read', (_, e) => ({ value: files[e.path] ?? '' }))
   on('fs.write', (_, e) => {
+    w.written.push(e.path)
     if (e.path.endsWith('.log')) w.logs = e.text.split('\n').filter(l => l !== '')
     return { value: undefined }
   })
