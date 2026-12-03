@@ -1,0 +1,207 @@
+# Design
+
+Written before the code. Changes made while writing it are marked *(changed in the core)*.
+
+A Claude Code mod that gives each session a share of the plan's weekly limit and
+stops it there. It replaces an earlier version of the same idea, built on
+settings hooks: a Python script that priced the transcripts. SPIKES.md has the
+evidence each choice rests on.
+
+## What changes from the hooks version
+
+| | Hooks version | Mod |
+|---|---|---|
+| What is counted | transcripts read from disk | each request in `turn.step`, subagents included |
+| What a point of the plan is | `$ per 1%`, calibrated, drifting 9–25 $ | no constant: each move of the real bar is shared out |
+| Plan restarts | guessed from the local estimate (3 of 5 false) | seen in the real bar, confirmed by a second reading |
+| Week total | last reading + local estimate | the real bar |
+| Block | at the next tool call, shown as "blocked by hook" | before the next request, in any loop |
+| Commands | messages starting with "budget" | a real `/budget` command |
+
+## Counting
+
+- `turn.step` (async generator): `yield* next(e)`, then read
+  `$.session.usage()`. The session's cost (`cost.usd`, what `/cost` totals) is the
+  authority for the `all` bar: it counts every priced request, the advisor's
+  included, which `turn.step`'s `usage` leaves out (SPIKES.md, b). The log shows
+  the cost already holds the step when `next` returns, to the cent.
+- *(changed in the core)* `turn.complete` of the main loop counts too: auto
+  mode's classifier and compactions add to the cost outside any step (seen in the
+  log: $0.38 and $0.035 with no step).
+- *(changed in the core)* The cost each count starts from is kept in the record.
+  At load it is kept when the session is in the same week and its cost has not
+  gone down; otherwise the mod starts from the current cost and counts nothing
+  from before. A cost that goes down (`/clear`, a resumed total) counts no more
+  than the request just made.
+- The Fable bar takes the steps whose `model` is Fable, priced with the hook
+  plugin's table, plus, *(changed in the core)* on a step that lists `advisor` in
+  `serverToolUses` when the `advisorModel` setting is Fable, the cost delta minus
+  the priced step, at most $20. That part is approximate: anything else outside
+  the steps in the same interval lands in it too. The main loop has no per-model
+  cost in the API (subagents do), and reading the transcript was dropped as too
+  costly for what it buys.
+- The same read gives the `seven_day` value this response reported. A reading
+  counts only from a step that got a response.
+
+## Points: sharing out the real bar
+
+The bar has read whole points so far, and it moves about once every $10–25 of
+use. So the unit is a **move of the bar**, not a time interval.
+
+- Each session keeps its cost **by the bar value it last saw**:
+  `segments[30] = $4.20`, `segments[31] = $0.80`. When a response shows a new value,
+  later cost goes to that value. At most about 100 entries a week per bar.
+- When the bar goes from v to v' (the next value anyone saw), the v' − v points
+  are shared among sessions in proportion to their `segments[v]`. Cost spent
+  while the bar read v is what moved it. A session that was idle while the bar
+  moved marks the move at its next response, and its cost before that still
+  belongs to v. That is correct.
+- *(changed in the core)* **A move gives the sessions here at most one point**,
+  or as many as their cost at v is worth at the week's rate once the rate is
+  known. The rest of a jump goes to "elsewhere". Example from this session's own
+  log: $6 at 30, seven idle hours, then 49. Without the cap the session would
+  have taken all 19 points.
+- If nobody here spent anything at v, the points were used elsewhere (claude.ai,
+  another computer) and nobody gets them.
+- **The tail** is the cost at the current value, which is not in the bar yet. It
+  is worth `segments[v] × (points / cost of this week's moves)`, once 3 points have
+  been shared out. All sessions' tails together are capped below 1 point, since
+  the bar has not moved yet. Before 3 points it counts 0, so the block can come up
+  to 1 point late at the start of a week.
+- A session's usage is its shared points plus its tail. The week is the bar's
+  latest value plus every tail.
+
+**A limit to state plainly**: a point that moves while sessions here are
+spending goes to them, even if part of it came from claude.ai at the same time.
+
+### Weeks and restarts
+
+- **Week.** A week is identified by `resetsAt`, rounded to 10 minutes
+  (`rateLimits` says `21:00:00.000`, `get_usage` `20:59:59.685`). Once the clock
+  passes `resetsAt`, that week's segments and grants are void without waiting for
+  a reading: a blocked session must not wait for one nobody can make.
+- **Restart.** A value below the week's highest from **the same source**,
+  followed by a second reading from that source that is also below it. One stale
+  reading must not zero everyone. The two sources (`rateLimits` and `get_usage`)
+  are never compared with each other. From the restart a new epoch starts, and quotas set by hand stay. *(changed in
+  the core)* Precisely: at least 2 points below the highest, from requests sent
+  after the highest came back; a reading sent before that, or before the
+  restart, is a late response and is ignored. Segments carry the time they
+  began, so the epoch they belong to comes from the restart's time, not from a
+  key. Each session's own value never goes down by less than 2 points.
+
+## Fable
+
+- The only source is the desktop app's `get_usage` tool, the plan card.
+- In 0.1 the mod never calls it. It reads the results of the calls Claude makes
+  anyway (a `tool.call` hook on that tool), so its Fable points are partial.
+  A settings hook on that tool's PostToolUse also sees every call a mod makes,
+  which is why the earlier hooks version and the mod must not both poll it.
+- Later: a desktop session calls it at most every 15 minutes across all
+  sessions, and terminal sessions use the readings desktop sessions leave in the
+  store; with none, the Fable check is off.
+
+## Store: one writer per key
+
+`$.store` has no versioned writes, so each session writes only its own key:
+`s:<session id>` → `{ v, week, resetsAt, updatedAt, cwd, head, lastCost, bars: { all, fable },
+quota, extra, reserve, warned, weekWarned, stopped }`, each bar
+`{ cur, seenAt, segs: [[value, usd, since]], obs: [[sent, done, value]] }`.
+
+- `head` is the start of the first prompt, shown in the ranking.
+- About 3 KB per session-week. The 820 KB test had no measurable cost. Reading
+  every record, as each session does every 5 seconds at most: 9 ms for 50
+  records of 3 KB, 28 ms for 50 of 20 KB (headless, measured).
+- Records idle for more than 8 days are deleted by any session.
+- The shared figures (moves, points, the week, reserve left) are a pure function
+  of all the records, cached for a few seconds.
+
+## Decisions
+
+- **Over quota**: `used ≥ quota + extra` on any bar. The default quota is 10, with
+  warnings at 5 and at 90% of the quota.
+- **Week full**: `week ≥ 100 − reserve_pct` (90), and the session has no reserve
+  points left.
+- **Computed every time, never stored.** A block lasts only as long as the
+  figures behind it.
+- **A stale week does not hold.** If the newest reading is over 30 minutes old,
+  the week cap lets one request through. That request brings a fresh reading, so
+  a full week blocks again and a restarted plan frees everyone.
+
+## Blocking (enforce mode)
+
+- **The person's prompt**: `prompt.submit` returns `{ drop }` with the reason, and
+  `$.prompt.fill({ mode: 'replace' })` puts the text back in the box.
+- **Deliveries** (another session, a subagent's report, a task notification):
+  they enter the conversation, and their turn stops at the first step. Claude
+  reads them at the resume, so nothing is kept aside.
+- **Main loop**: `turn.step` calls `$.turn.abort({ turnId })` before the request.
+  Nothing is written to the transcript.
+- **Subagent**: its step is answered without the model, with one line and
+  `end_turn`.
+- **Tool calls**: `tool.call` returns `{ deny }` for calls already asked for in
+  the last response. It also denies calls that name the mod's store file, as a
+  best effort.
+- **Fail-open**: every hook decides inside a `try` and, on any error, passes the
+  event on unchanged. `turn.step` decides before `next` and does nothing that can
+  fail after it.
+
+Checked live in 0.1.0: an abort in the middle of a turn (after tool results); a
+running subagent's tool calls denied and its next step answered without the
+model (the desktop app then asks the subagent for its report up to three more
+times, each answered the same way); a full week stopping a session; a prompt
+refused; a delivery entering a stopped session and stopping at its first step.
+
+## Commands
+
+`/budget`, `/budget 25%`, `/budget 250$`, `/budget +5%`, `/budget +50$`,
+`/budget reset`, `/budget status` (opens the ranking), `/budget help`.
+
+- **Claude cannot run them**: the Skill tool refuses a mod's command.
+- **Changes come only from the person.** A typed `/budget` must reach
+  `command.run` with an origin that another session's message does not have.
+  This is still to be checked in the Code tab. If it fails, the change commands
+  cannot be kept to the person, and the README must not promise it.
+- **Dollar quotas** apply only where there is no `rateLimits` (an API key).
+  *(changed in the core)* Such a session counts over seven-day periods of its
+  own.
+- *(changed in the core)* Until a typed `/budget` has been seen in the desktop
+  app, changes are accepted only from the origins `composer`, `sdk` and `bridge`.
+  Another session's message (`peer`) and the mod's own submissions are refused.
+- **The reserve**: `/budget +X%` with the week full takes X points from the
+  reserve (`reserve_pct` minus every grant this week), for that session and this
+  week only.
+
+## Resume
+
+When a command unblocks the session, a short note goes out with
+`$.prompt.submit`: the budget was raised, pick up where you stopped. A timer
+sends it (`$.clock.after`), because the host refuses a submit from a command's
+own hook. Claude reads the note under the mod's name.
+
+## Interface
+
+- **A row above the prompt**: `●●●○○○○○○○ 3.1 / 10 · week ●●●●●●○○○○ 55 / 90`.
+  It has not been drawn in a desktop session yet. The fallback is a toast and
+  a notice.
+- **`/budget status`** opens a pane with the week's ranking. Whether the desktop
+  app shows panes is the same open question.
+- **Warnings and blocks** appear as notices the model never reads
+  (`$.session.append` with `type: "system"`).
+
+## Dry run and options
+
+`userConfig`: `mode` (`enforce`, `dry-run`, `off`), `warn_pct`, `block_pct`,
+`reserve_pct`, `week_cap`.
+
+- **In `dry-run` the refusing branches never run.** *(changed in the core: the
+  engine takes one hook per event, so they are branches on `mode` in the same
+  hooks, not hooks left unregistered.)* A kit test drives a session over its quota
+  in dry run and checks that nothing is dropped, denied, aborted or answered.
+  The mod counts, decides, shows "would stop" notices and writes its decisions
+  to a log. `dry-run` is the default.
+- The log is `log/<session id>.log` in the plugin's data folder
+  (`CLAUDE_PLUGIN_DATA`), one file per session.
+- **The decision log** has one line per decision: `<time> <session8> warn|block|
+  week-warn|week-block|unblock|command <used>/<limit>`, plus the readings and
+  the restarts the mod accepted or refused.

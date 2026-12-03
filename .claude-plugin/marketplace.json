@@ -1,0 +1,12 @@
+{
+  "name": "claude-session-budget",
+  "description": "A per-session share of the plan's weekly limit for Claude Code",
+  "owner": { "name": "Francesco Crecchi" },
+  "plugins": [
+    {
+      "name": "session-budget",
+      "source": "./",
+      "description": "Gives each Claude Code session a share of the plan's weekly limit, shows which session used what, and can stop a session at its share"
+    }
+  ]
+}

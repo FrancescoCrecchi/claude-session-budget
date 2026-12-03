@@ -1,0 +1,337 @@
+// The pure parts: counting, sharing the bar, decisions, commands.
+import { describe, expect, test } from 'claude-code/testing'
+
+import { account, observeFable, type Step } from '../hooks/lib/account'
+import { apply, parseArgs } from '../hooks/lib/command'
+import { figures, type Figures } from '../hooks/lib/points'
+import { DEFAULTS, view } from '../hooks/lib/quota'
+import { newRec, weekOf, type Rec } from '../hooks/lib/record'
+import { parseUsage } from '../hooks/lib/usage'
+
+const RESET = '2026-12-06T21:00:00.000Z'
+const NEXT_RESET = '2026-12-13T21:00:00.000Z'
+const T0 = Date.parse('2026-12-02T09:00:00Z')
+const MIN = 60_000
+
+/** A session whose cost (as /cost totals it) we move by hand. */
+function session(sid: string): { rec: Rec; cost: number } {
+  const rec = newRec(sid, '/work', T0)
+  rec.lastCost = 0
+  return { rec, cost: 0 }
+}
+
+/** One request: `usd` more on the session's cost, and the bar the response reported. */
+function step(s: { rec: Rec; cost: number }, at: number, usd: number, bar: number | null, extra: Partial<Step> = {}) {
+  s.cost += usd
+  return account(s.rec, {
+    sent: at - 1000,
+    now: at,
+    cost: s.cost,
+    priced: usd,
+    model: 'claude-opus-5-5',
+    advisorFable: false,
+    reading: bar === null ? null : { value: bar, resetsAt: RESET },
+    plan: true,
+    fableValue: null,
+    ...extra,
+  })
+}
+
+describe('sharing the bar', () => {
+  test('a move goes to the sessions in proportion to the cost they spent at the old value', () => {
+    const a = session('a')
+    const b = session('b')
+    step(a, T0 + 1 * MIN, 8, 30)
+    step(b, T0 + 2 * MIN, 4, 30)
+    step(a, T0 + 3 * MIN, 1, 31) // spent at 30, then reads 31
+    const f = figures([a.rec, b.rec], T0 + 4 * MIN)
+    expect(f.bars.all.value).toBe(31)
+    expect(Math.abs((f.sessions.a?.points.all ?? 0) - 9 / 13)).toBeLessThan(1e-9)
+    expect(Math.abs((f.sessions.b?.points.all ?? 0) - 4 / 13)).toBeLessThan(1e-9)
+    expect(f.bars.all.elsewhere).toBe(0)
+  })
+
+  test('a jump no session here could have made goes elsewhere, past one point', () => {
+    // 30 for $6, seven idle hours, then 49 at the next response
+    const a = session('a')
+    step(a, T0, 6, 30)
+    step(a, T0 + 7 * 60 * MIN, 0.1, 49)
+    const f = figures([a.rec], T0 + 7 * 60 * MIN + 1)
+    expect(f.bars.all.value).toBe(49)
+    expect(Math.abs((f.sessions.a?.points.all ?? 0) - 1)).toBeLessThan(1e-9)
+    expect(f.bars.all.elsewhere).toBe(18)
+  })
+
+  test('a move nobody here spent for goes elsewhere', () => {
+    const a = session('a')
+    step(a, T0, 0.5, 30)
+    const b = session('b')
+    step(b, T0 + MIN, 0.5, 32) // b first read 32: nobody here spent at 31
+    step(a, T0 + 2 * MIN, 0.5, 32)
+    const f = figures([a.rec, b.rec], T0 + 3 * MIN)
+    // 30 -> 32: a spent at 30, gets one point; the second went elsewhere
+    expect(Math.abs((f.sessions.a?.points.all ?? 0) - 1)).toBeLessThan(1e-9)
+    expect(f.bars.all.elsewhere).toBe(1)
+  })
+
+  test('the tail counts once three points are shared, and all tails stay under one point', () => {
+    const a = session('a')
+    const b = session('b')
+    let t = T0
+    for (let v = 20; v < 24; v++) {
+      step(a, (t += MIN), 10, v) // all from a
+    }
+    const before = figures([a.rec, b.rec], (t += MIN))
+    expect(before.bars.all.rate).not.toBeNull()
+    // $20 at 20 (the first request too), $10 at 21 and at 22: three points for $40
+    expect(Math.abs((before.bars.all.rate ?? 0) - 3 / 40)).toBeLessThan(1e-9)
+    // at 23 now: a spent $10 there, b spends $30
+    step(b, (t += MIN), 30, 23)
+    const f = figures([a.rec, b.rec], (t += MIN))
+    expect(f.bars.all.value).toBe(23)
+    const tails = (f.sessions.a?.tail.all ?? 0) + (f.sessions.b?.tail.all ?? 0)
+    expect(tails).toBeLessThan(1)
+    expect(Math.abs((f.bars.all.week ?? 0) - (23 + tails))).toBeLessThan(1e-9)
+  })
+})
+
+describe('restarts and weeks', () => {
+  test('a late response does not restart the week', () => {
+    const a = session('a')
+    const b = session('b')
+    step(a, T0 + 1 * MIN, 1, 30)
+    step(a, T0 + 6 * MIN, 1, 31)
+    // b's request left before a read 31, and came back after with an old, low value
+    step(b, T0 + 7 * MIN, 1, 20, { sent: T0 + 2 * MIN })
+    const f = figures([a.rec, b.rec], T0 + 8 * MIN)
+    expect(f.bars.all.restarts).toHaveLength(0)
+    expect(f.bars.all.value).toBe(31)
+  })
+
+  test('one low reading, not confirmed by the next, does not restart the week', () => {
+    const a = session('a')
+    const b = session('b')
+    step(a, T0 + 1 * MIN, 1, 45)
+    step(b, T0 + 3 * MIN, 1, 2)
+    step(a, T0 + 5 * MIN, 1, 45)
+    const f = figures([a.rec, b.rec], T0 + 6 * MIN)
+    expect(f.bars.all.restarts).toHaveLength(0)
+    expect(f.bars.all.value).toBe(45)
+  })
+
+  test('two low readings sent after the high one restart the week', () => {
+    const a = session('a')
+    const b = session('b')
+    step(a, T0 + 1 * MIN, 5, 44)
+    step(a, T0 + 2 * MIN, 5, 45)
+    step(b, T0 + 3 * MIN, 1, 2)
+    step(a, T0 + 4 * MIN, 1, 3)
+    const f = figures([a.rec, b.rec], T0 + 5 * MIN)
+    expect(f.bars.all.restarts).toHaveLength(1)
+    expect(f.bars.all.value).toBe(3)
+    // the points of the old epoch are gone
+    expect(f.sessions.a?.points.all ?? 0).toBeLessThan(1.01)
+  })
+
+  test('a session alone confirms a restart with its next request', () => {
+    const a = session('a')
+    step(a, T0 + 1 * MIN, 5, 45)
+    step(a, T0 + 2 * MIN, 1, 2)
+    expect(figures([a.rec], T0 + 3 * MIN).bars.all.restarts).toHaveLength(0)
+    step(a, T0 + 4 * MIN, 1, 2)
+    const f = figures([a.rec], T0 + 5 * MIN)
+    expect(f.bars.all.restarts).toHaveLength(1)
+    expect(f.bars.all.value).toBe(2)
+  })
+
+  test('a session that sees the whole week keeps every move', () => {
+    const a = session('a')
+    let t = T0
+    for (let v = 0; v <= 90; v++) step(a, (t += MIN), 10, v)
+    const f = figures([a.rec], (t += MIN))
+    expect(f.bars.all.value).toBe(90)
+    expect(f.bars.all.elsewhere).toBe(0)
+    expect(Math.abs((f.sessions.a?.points.all ?? 0) - 90)).toBeLessThan(1)
+  })
+
+  test('a week that has ended counts for nothing, without waiting for a reading', () => {
+    const a = session('a')
+    step(a, T0, 50, 80)
+    const f = figures([a.rec], Date.parse(RESET) + MIN)
+    expect(f.bars.all.value).toBeNull()
+    expect(f.sessions.a).toBeUndefined()
+  })
+
+  test("a reading of the next week empties the record but keeps the quota", () => {
+    const a = session('a')
+    step(a, T0, 5, 40)
+    a.rec.quota = { unit: 'pct', value: 25 }
+    a.rec.extra = 5
+    step(a, Date.parse(RESET) + MIN, 1, 0, { reading: { value: 0, resetsAt: NEXT_RESET } })
+    expect(a.rec.week).toBe(weekOf(NEXT_RESET)?.id ?? 'x')
+    expect(a.rec.extra).toBe(0)
+    expect(a.rec.quota).toEqual({ unit: 'pct', value: 25 })
+    expect(a.rec.bars.all.usd).toBe(1)
+  })
+})
+
+describe('counting', () => {
+  test("the session's cost is the authority: what the steps leave out still counts", () => {
+    const a = session('a')
+    a.cost = 0
+    a.rec.lastCost = 0
+    const counted = account(a.rec, {
+      sent: T0, now: T0 + 1, cost: 1.044, priced: 0.666, model: 'claude-opus-5-5', advisorFable: false,
+      reading: { value: 30, resetsAt: RESET }, plan: true, fableValue: null,
+    })
+    expect(Math.abs(counted.usd - 1.044)).toBeLessThan(1e-9)
+    expect(counted.fable).toBe(0)
+  })
+
+  test("an advisor step's extra cost goes to Fable when the advisor is Fable", () => {
+    const a = session('a')
+    const counted = account(a.rec, {
+      sent: T0, now: T0 + 1, cost: 3.2, priced: 0.15, model: 'claude-opus-5-5', advisorFable: true,
+      reading: { value: 30, resetsAt: RESET }, plan: true, fableValue: 9,
+    })
+    expect(Math.abs(counted.fable - 3.05)).toBeLessThan(1e-9)
+    expect(a.rec.bars.fable.segs[0]?.[0]).toBe(9)
+  })
+
+  test('a cost that went down (/clear, a resumed total) counts no more than the request', () => {
+    const a = session('a')
+    a.rec.lastCost = 10
+    const counted = account(a.rec, {
+      sent: T0, now: T0 + 1, cost: 3, priced: 0.5, model: 'claude-opus-5-5', advisorFable: false,
+      reading: { value: 30, resetsAt: RESET }, plan: true, fableValue: null,
+    })
+    expect(counted.usd).toBe(0.5)
+    expect(a.rec.lastCost).toBe(3)
+  })
+
+  test('a Fable reading goes on the Fable bar, and its moves are shared like the other', () => {
+    const a = session('a')
+    observeFable(a.rec, 9, '2026-12-06T20:59:59.685Z', T0)
+    step(a, T0 + MIN, 3, 30, { model: 'claude-fable-5-2', fableValue: 9 })
+    observeFable(a.rec, 10, '2026-12-06T20:59:59.685Z', T0 + 2 * MIN)
+    const f = figures([a.rec], T0 + 3 * MIN)
+    expect(f.bars.fable.value).toBe(10)
+    expect(Math.abs((f.sessions.a?.points.fable ?? 0) - 1)).toBeLessThan(1e-9)
+  })
+})
+
+function figs(points: number, week: number | null, seenAt = T0, extra: Partial<Figures> = {}): Figures {
+  const bar = { value: week === null ? null : Math.floor(week), week, rate: 0.1, shared: 3, elsewhere: 0, epochStart: -Infinity, restarts: [], seenAt }
+  return {
+    week: 'w',
+    resetsAt: Date.parse(RESET),
+    bars: { all: bar, fable: { ...bar, value: null, week: null } },
+    sessions: { a: { points: { all: points, fable: 0 }, tail: { all: 0, fable: 0 }, usd: { all: points * 10, fable: 0 } } },
+    granted: {},
+    ...extra,
+  }
+}
+
+describe('decisions', () => {
+  const rec = () => newRec('a', '/work', T0)
+
+  test('the default quota warns at 5 and 9, and stops at 10', () => {
+    expect(view(rec(), figs(4.9, 40), DEFAULTS, T0).level).toBe(0)
+    expect(view(rec(), figs(5, 40), DEFAULTS, T0).level).toBe(1)
+    expect(view(rec(), figs(9, 40), DEFAULTS, T0).level).toBe(2)
+    const v = view(rec(), figs(10, 40), DEFAULTS, T0)
+    expect(v.ownOver).toBe(true)
+    expect(v.over).toBe(true)
+  })
+
+  test('a quota set by hand warns at half of it', () => {
+    const r = rec()
+    r.quota = { unit: 'pct', value: 30 }
+    expect(view(r, figs(14, 40), DEFAULTS, T0).level).toBe(0)
+    expect(view(r, figs(15, 40), DEFAULTS, T0).level).toBe(1)
+    expect(view(r, figs(25, 40), DEFAULTS, T0).over).toBe(false)
+  })
+
+  test('the week stops every session at 90, unless the reading is stale', () => {
+    const full = view(rec(), figs(1, 90), DEFAULTS, T0 + MIN)
+    expect(full.week?.full).toBe(true)
+    expect(full.over).toBe(true)
+    const stale = view(rec(), figs(1, 90), DEFAULTS, T0 + 31 * MIN)
+    expect(stale.week?.stale).toBe(true)
+    expect(stale.over).toBe(false)
+  })
+
+  test('a session with no plan reading cannot be measured in points and is not stopped', () => {
+    const f = figs(0, null)
+    const v = view(rec(), f, DEFAULTS, T0)
+    expect(v.measured).toBe(false)
+    expect(v.over).toBe(false)
+  })
+})
+
+describe('commands', () => {
+  test('parses what the hook plugin accepted', () => {
+    expect(parseArgs('')).toEqual({ kind: 'status' })
+    expect(parseArgs('status')).toEqual({ kind: 'status' })
+    expect(parseArgs('help')).toEqual({ kind: 'help' })
+    expect(parseArgs('reset')).toEqual({ kind: 'reset' })
+    expect(parseArgs('25%')).toEqual({ kind: 'set', value: 25, unit: 'pct' })
+    expect(parseArgs('+5%')).toEqual({ kind: 'add', value: 5, unit: 'pct' })
+    expect(parseArgs('+ 2,5')).toEqual({ kind: 'add', value: 2.5, unit: null })
+    expect(parseArgs('$250')).toEqual({ kind: 'set', value: 250, unit: 'usd' })
+    expect(parseArgs('+50$')).toEqual({ kind: 'add', value: 50, unit: 'usd' })
+    expect(parseArgs('lots').kind).toBe('unknown')
+  })
+
+  test('+N adds to the quota for this week; past the week cap it takes from the reserve', () => {
+    const r = newRec('a', '/work', T0)
+    const open = figs(10, 40)
+    expect(apply({ kind: 'add', value: 5, unit: 'pct' }, r, view(r, open, DEFAULTS, T0), open, { usdQuotas: false })).toContain('Done')
+    expect(r.extra).toBe(5)
+    expect(r.reserve).toBeNull()
+
+    const full = figs(2, 91)
+    const lead = apply({ kind: 'add', value: 3, unit: 'pct' }, r, view(r, full, DEFAULTS, T0), full, { usdQuotas: false })
+    expect(lead).toContain('reserve')
+    expect(r.reserve?.granted).toBe(3)
+    expect(view(r, full, DEFAULTS, T0).over).toBe(false)
+  })
+
+  test('the reserve cannot be overdrawn', () => {
+    const r = newRec('a', '/work', T0)
+    const full = figs(2, 91, T0, { granted: { b: 8 } })
+    const lead = apply({ kind: 'add', value: 5, unit: 'pct' }, r, view(r, full, DEFAULTS, T0), full, { usdQuotas: false })
+    expect(lead).toContain('Not applied')
+    expect(r.reserve).toBeNull()
+  })
+
+  test('a dollar quota is refused where the plan is read', () => {
+    const r = newRec('a', '/work', T0)
+    const f = figs(2, 40)
+    expect(apply({ kind: 'set', value: 250, unit: 'usd' }, r, view(r, f, DEFAULTS, T0), f, { usdQuotas: false })).toContain('Not applied')
+    expect(r.quota).toBeNull()
+  })
+})
+
+test('reads the plan card of the desktop app', () => {
+  const card = {
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify({
+          plan: {
+            windows: [
+              { label: 'Weekly · all models', percentUsed: 30, resetsAt: '2026-12-06T20:59:59.685Z' },
+              { label: 'Weekly · Fable', percentUsed: 9, resetsAt: '2026-12-06T20:59:59.685Z' },
+            ],
+          },
+        }),
+      },
+    ],
+  }
+  expect(parseUsage(card)).toEqual({
+    all: { value: 30, resetsAt: '2026-12-06T20:59:59.685Z' },
+    fable: { value: 9, resetsAt: '2026-12-06T20:59:59.685Z' },
+  })
+  expect(weekOf('2026-12-06T20:59:59.685Z')?.id).toBe(weekOf(RESET)?.id ?? 'x')
+})

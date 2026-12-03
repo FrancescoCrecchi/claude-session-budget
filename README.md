@@ -1,0 +1,145 @@
+# session-budget
+
+A Claude Code mod that gives each session a share of your plan's weekly limit,
+and stops the session when it has used it.
+
+Run five sessions in parallel and one of them can quietly eat a third of your
+week. This mod watches every model request of every session on your computer,
+works out how much of the plan's weekly bar each session moved, and:
+
+- warns a session at 5% of the week and stops it at 10% (both configurable);
+- stops every session once the week reaches 90%, keeping the last 10% for
+  claude.ai and your other devices;
+- lets you raise one session's quota with `/budget +5%`. The session then picks
+  up where it stopped.
+
+```
+budget ●●●○○○○○○○ 3.1% / 10% · week ●●●●●●○○○○ 55 / 90%
+```
+
+## How it counts
+
+The plan's weekly bar is the number Claude Code shows as "Weekly · all models".
+It moves in whole points, about once every $10–25 of use at API prices. The mod
+does not guess a dollars-per-point rate. Instead:
+
+- each session records its cost (what `/cost` shows) under the bar value it last
+  read;
+- when the bar moves from 30 to 31, that point goes to the sessions in proportion
+  to what they spent while it read 30;
+- a point nobody on this computer spent for was used elsewhere (claude.ai,
+  another computer), and nobody here is charged for it.
+
+Every session computes the same figures from the same records. There is nothing
+to calibrate and no reset to detect: when the week ends, the figures start over.
+
+## Install
+
+The mod needs Claude Code 2.1.330 or later (mods are an early-access API).
+
+```
+/plugin install session-budget --marketplace FrancescoCrecchi/claude-session-budget
+```
+
+To try it from a clone:
+
+```bash
+claude --plugin-dir /path/to/claude-session-budget
+```
+
+It installs in **dry-run** mode. It counts and shows the row, and tells you when
+it *would* stop a session, but never stops anything. Switch `mode` to `enforce`
+in the plugin's settings once its figures look right to you.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/budget` or `/budget status` | This session's usage and quota, and a pane ranking this week's sessions |
+| `/budget 25%` | Sets this session's quota to 25% of the week |
+| `/budget +5%` | Adds 5 points for this week. With the week full, it takes them from the reserve |
+| `/budget reset` | Back to the default quota |
+| `/budget help` | The list above |
+
+Claude cannot run them: its Skill tool refuses a mod's command. The mod also
+refuses a change that arrives as another session's message.
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `mode` | `dry-run` | `enforce` stops sessions; `dry-run` only counts and logs; `off` does nothing |
+| `warn_pct` | 5 | First warning under the default quota, in points of the week |
+| `block_pct` | 10 | Default quota per session, in points of the week |
+| `reserve_pct` | 10 | Points kept for claude.ai and other devices: sessions stop at 100 minus this |
+| `week_cap` | true | Whether all sessions stop when the week reaches that cap |
+
+## What happens when a session is stopped
+
+- Your next message is refused and put back in the prompt box, with the reason.
+- The next model request is not sent: the main loop's turn ends, and a running
+  subagent gets a one-line answer instead of a model call. The desktop app then
+  asks the subagent for its report a few more times; each is answered the same
+  way, at no cost.
+- Tool calls are refused.
+- Messages from other sessions still arrive. Claude reads them when the session
+  resumes.
+
+Each decision goes to `log/<session id>.log` in the plugin's data folder, under
+`~/.claude/plugins/data/`.
+
+## Limits
+
+These are estimates. They come from one number that moves in whole points,
+shared out after the fact. Specifically:
+
+- **Shared use is attributed locally.** If claude.ai is used while sessions here
+  are spending, the point that moves goes to the sessions here.
+- **Jumps are capped.** One move gives the sessions here at most one point, or as
+  many as their spending is worth at the week's rate. The rest of a big jump is
+  counted as used elsewhere.
+- **Up to one point late.** Spending since the bar last moved counts only after
+  three points have been shared that week, and all sessions together count at
+  most one point of it.
+- **The Fable bar is partial.** Only the desktop app reports it, and the mod reads
+  it only when something asks the app for it. The advisor's share of a request is
+  an estimate.
+- **Only this computer.** Sessions on another machine are "elsewhere".
+- **A stale week does not block.** If the newest reading is over 30 minutes old,
+  one request goes through to refresh it.
+- **Not tamper-proof.** The records are a JSON file under `~/.claude/plugins/store/`.
+  The mod refuses tool calls that name it, but a determined model or person can
+  edit it.
+- **Who can change a quota.** Changes are accepted only from the prompt box, an
+  SDK host or remote control. A `/budget` typed in the desktop app has not been
+  seen yet, so it is not yet known which of these it counts as.
+- **Early-access API.** Mods may change between Claude Code releases.
+- **What has been checked in a live session**, in enforce mode: a session stops
+  at the request after the one that put it over, halfway through a turn; a
+  running subagent's tool calls are refused and its next request is answered
+  without the model; a full week stops every session; a prompt is refused;
+  `/budget +1%` frees a session and `/budget reset` stops it again; a message
+  from another session, or a background task's report, enters and its turn
+  stops at the first request. **Checked only by the tests**: the refused text put
+  back in the desktop app's prompt box, and the origin a `/budget` typed in the
+  desktop app carries.
+
+With an API key there is no weekly bar. Dollar quotas (`/budget 250$`) work
+there instead, over seven-day periods.
+
+## Development
+
+```bash
+claude plugin validate .
+claude plugin test .
+```
+
+The figures are pure functions in `hooks/lib/`, tested in `tests/lib.test.ts`.
+The hooks are tested against Claude Code's own test host in
+`tests/hooks.test.ts` and `tests/ui.test.tsx`. One of those tests checks that a
+session over its quota in dry-run mode is never stopped. `DESIGN.md` explains
+the choices, and `SPIKES.md` records what each one was checked against.
+
+## License
+
+MIT

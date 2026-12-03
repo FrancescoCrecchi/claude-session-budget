@@ -1,0 +1,102 @@
+// The engine beneath the plugin in the tests: a session, its cost, a store, a clock.
+import { mock, type Engine } from 'claude-code/testing'
+import type { On, PromptOrigin, TurnStepResult } from 'claude-code'
+
+import { account } from '../hooks/lib/account'
+import { newRec, type Rec } from '../hooks/lib/record'
+
+export const SID = 'sid-aaaa-0001'
+export const RESET = '2026-12-06T21:00:00.000Z'
+export const T0 = Date.parse('2026-12-02T09:00:00Z')
+export const PERSON: PromptOrigin = { kind: 'composer' }
+export const PEER: PromptOrigin = { kind: 'peer' }
+
+/** A record of this session at `points` points of the plan: one move of the bar per $10, all its own. */
+export function overQuota(points: number): Rec {
+  const rec = newRec(SID, '/work', T0 - 3600_000)
+  let cost = 0
+  let t = T0 - 3600_000
+  for (let v = 20; v <= 20 + points; v++) {
+    cost += 10
+    account(rec, {
+      sent: t, now: (t += 60_000), cost, priced: 10, model: 'claude-opus-5-5', advisorFable: false,
+      reading: { value: v, resetsAt: RESET }, plan: true, fableValue: null,
+    })
+  }
+  return rec
+}
+
+export type World = { aborted: string[]; dropped: string[]; submitted: string[]; filled: string[]; logs: string[]; next: { steps: number } }
+
+/** The engine beneath the plugin: a session at 30% of the week, a cost ledger, a store, a clock. */
+export function world(
+  on: On,
+  store: Record<string, unknown>,
+  files: Record<string, string> = {},
+  cost: () => number = () => 500,
+): World & { clock: ReturnType<typeof mock.clock> } {
+  const w: World = { aborted: [], dropped: [], submitted: [], filled: [], logs: [], next: { steps: 0 } }
+  const clock = mock.clock(on, { now: T0 })
+  mock.store(on, store)
+  mock.env(on, { HOME: '/home/someone' })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', () => ({ value: { command: 'budget' } }))
+  on('session.id', () => ({ value: SID }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/home/someone/.claude/plugins/data/session-budget' } }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: T0,
+      context: { tokens: 1000, window: 200000, percent: 1 },
+      rateLimits: [{ kind: 'seven_day', percentUsed: 40, resetsAt: RESET }],
+      cost: { usd: cost() },
+    },
+  }))
+  on('settings.read', () => ({ value: { advisorModel: 'fable' } }))
+  on('fs.exists', (_, e) => ({ value: e.path in files }))
+  on('fs.read', (_, e) => ({ value: files[e.path] ?? '' }))
+  on('fs.write', (_, e) => {
+    if (e.path.endsWith('.log')) w.logs = e.text.split('\n').filter(l => l !== '')
+    return { value: undefined }
+  })
+  on('turn.abort', (_, e) => {
+    w.aborted.push(e.turnId)
+    return { value: undefined }
+  })
+  on('prompt.fill', (_, e) => {
+    w.filled.push(e.text)
+    return { isFilled: true }
+  })
+  on('prompt.submit', (_, e) => {
+    w.submitted.push(e.text)
+    return { text: e.text }
+  })
+  on('tool.call', () => ({ result: { stdout: 'ok' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('turn.step', async function* (_, e) {
+    w.next.steps++
+    yield { kind: 'text', index: 0, text: 'hi' }
+    const result: TurnStepResult = {
+      turnId: e.turnId, index: e.index, answer: 'hi', toolUses: [], stopReason: 'end_turn',
+      usage: { input_tokens: 10, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: e.model },
+    }
+    yield { kind: 'stop', stopReason: 'end_turn', usage: result.usage }
+    return result
+  })
+  return Object.assign(w, { clock })
+}
+
+export async function runStep($: Engine, agentId?: string) {
+  const stream = $.turn.step({ turnId: 'turn-1', index: 0, model: 'claude-opus-5-5', messageCount: 3, ...(agentId ? { agentId } : {}) })
+  let result: TurnStepResult | undefined
+  for (;;) {
+    const r = await stream.next()
+    if (r.done) {
+      result = r.value as TurnStepResult
+      break
+    }
+  }
+  return result
+}
+
+export const PRESENTATION = { isFullscreen: false } as never

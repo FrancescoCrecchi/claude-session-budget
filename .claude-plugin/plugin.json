@@ -1,0 +1,56 @@
+{
+  "name": "session-budget",
+  "version": "0.1.0",
+  "description": "Gives each Claude Code session a share of the plan's weekly limit, shows which session used what, and can stop a session at its share",
+  "icon": "./.claude-plugin/icon.svg",
+  "author": {
+    "name": "Francesco Crecchi"
+  },
+  "repository": "https://github.com/FrancescoCrecchi/claude-session-budget",
+  "license": "MIT",
+  "keywords": [
+    "budget",
+    "usage",
+    "rate-limits",
+    "sessions",
+    "mod"
+  ],
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "mode": {
+      "type": "string",
+      "title": "Mode",
+      "description": "enforce stops sessions; dry-run only counts and logs what it would do; off does nothing.",
+      "options": [
+        "dry-run",
+        "enforce",
+        "off"
+      ],
+      "default": "dry-run"
+    },
+    "warn_pct": {
+      "type": "number",
+      "title": "First warning",
+      "description": "Points of the weekly limit at which a session under the default quota is warned.",
+      "default": 5
+    },
+    "block_pct": {
+      "type": "number",
+      "title": "Default quota",
+      "description": "Points of the weekly limit a session may use before it stops.",
+      "default": 10
+    },
+    "reserve_pct": {
+      "type": "number",
+      "title": "Reserve",
+      "description": "Points of the week kept for claude.ai and other devices: the sessions together stop at 100 minus this.",
+      "default": 10
+    },
+    "week_cap": {
+      "type": "boolean",
+      "title": "Shared week cap",
+      "description": "Whether all sessions stop once the week reaches 100 minus the reserve.",
+      "default": true
+    }
+  }
+}
