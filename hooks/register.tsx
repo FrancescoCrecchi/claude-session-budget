@@ -8,7 +8,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, TurnStepResult } from 'claude-code'
 
-import type { BudgetPane, BudgetRow } from '../types'
+import type { BudgetPane, BudgetRank, BudgetRow } from '../types'
 
 import { account, observeFable } from './lib/account'
 import { apply, HELP, parseArgs } from './lib/command'
@@ -16,7 +16,7 @@ import { figures, type Figures } from './lib/points'
 import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
 import { asDefault, DEFAULT_KEY, DEFAULTS, view, withDefault, type Config, type View } from './lib/quota'
-import { asHostId, parentFrom } from './lib/lineage'
+import { asHostId, briefTask, family, parentFrom, withoutBrief } from './lib/lineage'
 import { asRec, isBrokenRec, newRec, switchAccount, type Rec } from './lib/record'
 import * as t from './lib/text'
 import { parseUsage } from './lib/usage'
@@ -65,6 +65,8 @@ let logAgain = false
 let painted = ''
 /** The pane follows each count and refresh once `/budget status` has filled it. */
 let paneShown = false
+/** The pane was opened by `/budget status all`: it lists every session, not only this one's. */
+let paneAll = false
 let panePainted = ''
 /** The last error a refresh met, logged once; while refreshes fail, nothing is stopped. */
 let refreshError = ''
@@ -360,27 +362,64 @@ async function readCard($: EngineInterface, result: unknown) {
   await refresh($, true)
 }
 
+/**
+ * The ranking `/budget status` shows: this session with the ones it started
+ * (and theirs) in the desktop app, and one line for the rest. Until the store
+ * holds a session started by another, or with `/budget status all`, every
+ * session this week, as before.
+ */
 function paneData(): BudgetPane | null {
   if (!figs || !rec || !current) return null
-  const ranks = [...others, rec]
-    .map(r => {
-      const s = figs?.sessions[r.sid]
-      const points = Math.max(s?.points.all ?? 0, s?.points.fable ?? 0)
-      const isSelf = r.sid === rec?.sid
-      const folder = r.cwd.split('/').filter(Boolean).pop() || r.sid.slice(0, 8)
-      const head = isSelf ? '' : t.cleanHead(r.head)
-      const label = t.cut(head ? `${folder} · ${head}` : folder, 60)
-      return { label, points, limit: (r.quota?.unit === 'pct' ? r.quota.value : eff().blockPct) + (r.quota?.unit === 'usd' ? 0 : r.extra), usd: s?.usd.all ?? 0, isSelf }
-    })
-    .filter(x => x.usd > 0 || x.points > 0 || x.isSelf)
-    .sort((a, b) => b.points - a.points)
-    .slice(0, 20)
-  return { status: t.statusText(current, rec.extra, mode !== 'enforce', t.PLAIN), ranks, foot: t.footText(figs.bars.all) }
+  const f = figs
+  const me = rec
+  const ptsOf = (r: Rec) => {
+    const s = f.sessions[r.sid]
+    return Math.max(s?.points.all ?? 0, s?.points.fable ?? 0)
+  }
+  const usdOf = (r: Rec) => f.sessions[r.sid]?.usd.all ?? 0
+  const used = (r: Rec) => usdOf(r) > 0 || ptsOf(r) > 0
+  const rank = (r: Rec, depth: number): BudgetRank => {
+    const isSelf = r.sid === me.sid
+    const folder = r.cwd.split('/').filter(Boolean).pop() || r.sid.slice(0, 8)
+    const head = isSelf ? '' : t.cleanHead(withoutBrief(r.head))
+    const label = t.cut(head ? `${folder} · ${head}` : folder, 60)
+    const limit = (r.quota?.unit === 'pct' ? r.quota.value : eff().blockPct) + (r.quota?.unit === 'usd' ? 0 : r.extra)
+    return { label, points: ptsOf(r), limit, usd: usdOf(r), isSelf, ...(depth > 0 ? { depth } : {}) }
+  }
+  const status = t.statusText(current, me.extra, mode !== 'enforce', t.PLAIN)
+  const foot = t.footText(f.bars.all)
+  const grouped = !paneAll && [...others, me].some(r => r.parent !== null)
+  if (!grouped) {
+    const ranks = [...others, me]
+      .map(r => rank(r, 0))
+      .filter(x => x.usd > 0 || x.points > 0 || x.isSelf)
+      .sort((a, b) => b.points - a.points)
+      .slice(0, 20)
+    return { status, ranks, foot }
+  }
+  const tree = family(me, others, (a, b) => ptsOf(b) - ptsOf(a))
+  // a session that used nothing this week stays only to hold one under it that did
+  const keep = tree.map(() => false)
+  for (let i = tree.length - 1; i >= 0; i--) {
+    const node = tree[i]
+    if (!node) continue
+    let below = false
+    for (let j = i + 1; j < tree.length && (tree[j]?.depth ?? 0) > node.depth; j++) below ||= keep[j] === true
+    keep[i] = node.rec.sid === me.sid || used(node.rec) || below
+  }
+  const ranks = tree.filter((_, i) => keep[i]).map(n => rank(n.rec, n.depth)).slice(0, 20)
+  const inTree = new Set(tree.map(n => n.rec.sid))
+  const rest = others.filter(r => !inTree.has(r.sid) && used(r))
+  // one bar for the sum: every session's use is on the all-models bar
+  const restPts = rest.reduce((sum, r) => sum + (f.sessions[r.sid]?.points.all ?? 0), 0)
+  const restUsd = rest.reduce((sum, r) => sum + usdOf(r), 0)
+  return { status, ranks, rest: { count: rest.length, points: restPts, usd: restUsd }, foot }
 }
 
 /** `/budget status` as the command's reply: the same as the pane, in markdown. */
 function statusReply(p: BudgetPane, v: View, extra: number): string {
-  return [t.statusText(v, extra, mode !== 'enforce'), t.rankTable(p.ranks), p.foot].join('\n\n')
+  const rest = p.rest ? t.restText(p.rest.count, p.rest.points, p.rest.usd) : ''
+  return [t.statusText(v, extra, mode !== 'enforce'), t.rankTable(p.ranks), rest, p.foot].filter(Boolean).join('\n\n')
 }
 
 /** Redraws the row, and the pane once shown, when what they say changed. */
@@ -418,7 +457,7 @@ export const register: Register = (on, options) => {
       await $.command.register({
         name: 'budget',
         description: "This session's share of the plan's weekly limit",
-        argumentHint: '[status | 25% | +5% | reset | default 5% | help]',
+        argumentHint: '[status | status all | 25% | +5% | reset | default 5% | help]',
       })
     } catch {
       // the command is a way in, not what counts
@@ -506,7 +545,8 @@ export const register: Register = (on, options) => {
           save($)
           await logLine($, 'parent', `${parent} (${e.origin.kind})`)
         }
-        const head = t.cleanHead(e.text)
+        // a side session is named by its task, not by the background every brief opens with
+        const head = t.cleanHead((parent ? briefTask(e.text) : null) ?? e.text)
         if (head) {
           rec.head = head.slice(0, 80)
           save($)
@@ -565,6 +605,7 @@ export const register: Register = (on, options) => {
       const dry = mode !== 'enforce'
       if (cmd.kind === 'help') return { text: HELP }
       if (cmd.kind === 'status') {
+        paneAll = cmd.all === true
         const pane = paneData()
         if (!pane) return { text: t.statusText(before, rec.extra, dry) }
         await update($, paneAtom, () => pane)
@@ -653,6 +694,8 @@ export const register: Register = (on, options) => {
         {pane.ranks.map(r => (
           <Text bold={r.isSelf}>{t.rankLine(r)}</Text>
         ))}
+        {pane.rest ? <Text> </Text> : null}
+        {pane.rest ? <Text>{t.restText(pane.rest.count, pane.rest.points, pane.rest.usd, t.PLAIN)}</Text> : null}
         <Text> </Text>
         <Text dimColor>{pane.foot}</Text>
       </Box>

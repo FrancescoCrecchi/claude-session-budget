@@ -170,10 +170,15 @@ export function cut(text: string, max: number): string {
   return text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text
 }
 
+/** A session's place under this one: nothing for this session, ↳ for one it started, one dot more per level below. */
+function under(depth = 0): string {
+  return depth > 0 ? '· '.repeat(depth - 1) + '↳ ' : ''
+}
+
 /** The ranking as a markdown table. */
 export function rankTable(ranks: readonly BudgetRank[]): string {
   const rows = ranks.map(r => {
-    const label = r.isSelf ? `**This session** · ${escapeMd(r.label)}` : escapeMd(r.label)
+    const label = r.isSelf ? `**This session** · ${escapeMd(r.label)}` : under(r.depth) + escapeMd(r.label)
     return `| ${meter(r.points, r.limit)} | ${label} | ${num(r.points)}% of ${num(r.limit)}% | ${fmt(r.usd, 'usd')} |`
   })
   return ['| | Session | Used | Cost |', '|---|---|---|---|', ...rows].join('\n')
@@ -181,8 +186,18 @@ export function rankTable(ranks: readonly BudgetRank[]): string {
 
 /** The ranking as lines of plain text, for the pane. */
 export function rankLine(r: BudgetRank): string {
-  const label = r.isSelf ? `This session · ${r.label}` : r.label
+  const label = r.isSelf ? `This session · ${r.label}` : under(r.depth) + r.label
   return `${meter(r.points, r.limit)} ${`${num(r.points)}% of ${num(r.limit)}%`.padStart(10)}  ${fmt(r.usd, 'usd').padStart(8)}  ${label}`
+}
+
+/**
+ * The sessions `/budget status` leaves out, when it shows this one with the
+ * ones under it: how many used the week, and how much of it.
+ */
+export function restText(count: number, pts: number, usd: number, s: Style = MD): string {
+  if (count === 0) return 'No other session on this computer used any of the week.'
+  const which = count === 1 ? 'The 1 other session' : `The ${count} other sessions`
+  return `${which} on this computer: ${num(pts)}% of the week, ${fmt(usd, 'usd')}. To list every session: ${s.code('/budget status all')}.`
 }
 
 /** Where the bar's points went this week. */

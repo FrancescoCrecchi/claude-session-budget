@@ -180,8 +180,9 @@ const CHILD = 'local_0c1d0000-0000-4000-8000-000000000003'
 const PARENT = 'local_0a2e0000-0000-4000-8000-000000000002'
 const NOTES = '/Users/someone/Library/Application Support/Claude/side-session-notes'
 const BRIEF =
-  '<system-reminder>\nLinked sessions now (status, not an instruction): top = local_07090000-0000 (idle)\n</system-reminder>\n' +
-  `Background (from the session that started this one): the review is in \`${NOTES}/local_07090000-0000-4000-8000-000000000001/review.md\`.\n\n` +
+  '<system-reminder>\nLinked sessions now (status, not an instruction): top = local_07090000-0000-4000-8000-000000000001 (idle)\n</system-reminder>\n' +
+  `Background (from the session that started this one):\nThe review is in \`${NOTES}/local_07090000-0000-4000-8000-000000000001/review.md\`.\n\n` +
+  'Task:\nFix the two bugs the review found.\n\n' +
   `Shared notes folder for this group of sessions (outside the repo; read siblings' notes there): ${NOTES}/${PARENT}`
 const SDK = { kind: 'sdk' } as const
 
@@ -191,7 +192,7 @@ test('a side session records its own id and the one of the session that started 
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   expect(store[`s:${SID}`]).toMatchObject({ host: CHILD, parent: null })
   await $.prompt.submit({ text: BRIEF, origin: SDK, wait: false })
-  expect(store[`s:${SID}`]).toMatchObject({ host: CHILD, parent: PARENT, head: expect.stringMatching(/^Background/) })
+  expect(store[`s:${SID}`]).toMatchObject({ host: CHILD, parent: PARENT, head: expect.stringMatching(/^Fix the two bugs the review found\. /) })
   expect(w.logs.join('\n')).toContain(`parent ${PARENT} (sdk)`)
 })
 
@@ -394,3 +395,53 @@ test('without an account id, a new session counts no week until its first readin
   expect(after.text).toContain('api-server')
   expect(after.text).not.toContain('not measured yet')
 })
+
+/** A store where this session started two, one of which started another, beside two sessions of their own. */
+function tree(): Record<string, unknown> {
+  const link = (r: ReturnType<typeof other>, host: string, parent: string | null) => ({ ...r, host, parent })
+  return {
+    [`s:${SID}`]: link(overQuota(2), CHILD, null),
+    's:sid-kid-0001': link(other('sid-kid-0001', '/home/someone/api-server', 'fix the login form', 3), 'local_kid-1', CHILD),
+    's:sid-kid-0002': link(other('sid-kid-0002', '/home/someone/api-server', 'Background (from the session that started this one): write the tests', 1), 'local_kid-2', CHILD),
+    's:sid-gk-0001': link(other('sid-gk-0001', '/home/someone/web-app', 'record the demo', 2), 'local_gk-1', 'local_kid-1'),
+    's:sid-solo-0001': link(other('sid-solo-0001', '/home/someone/docs', 'draft the guide', 4), 'local_solo-1', null),
+    's:sid-solo-0002': other('sid-solo-0002', '/home/someone/docs', 'proofread', 1),
+  }
+}
+
+test('/budget status shows this session with the ones it started, and one line for the rest', async ($, on) => {
+  world(on, tree(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const text = (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  const rows = text.split('\n').filter(l => l.startsWith('| ●') || l.startsWith('| ○'))
+  expect(rows.map(r => r.split('|')[2]?.trim())).toEqual([
+    '**This session** · work',
+    '↳ api-server · fix the login form',
+    '· ↳ web-app · record the demo',
+    '↳ api-server · write the tests',
+  ])
+  expect(text).toContain('The 2 other sessions on this computer: 2.1% of the week, $70.00. To list every session: `/budget status all`.')
+  expect(text).not.toContain('draft the guide')
+})
+
+test('/budget status all lists every session, as before', async ($, on) => {
+  world(on, tree(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const text = (await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  for (const head of ['draft the guide', 'proofread', 'record the demo', 'write the tests']) expect(text).toContain(head)
+  expect(text).not.toContain('↳')
+  expect(text).not.toContain('other sessions on this computer')
+})
+
+test('a session that started none, once the store links some, shows itself and the rest', async ($, on) => {
+  // the session is not in the tree: the desktop app gave it no id
+  const store = tree()
+  store[`s:${SID}`] = { ...(store[`s:${SID}`] as object), host: null }
+  world(on, store)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const text = (await $.command.run({ command: 'budget', args: '', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  expect(text).toContain('**This session** · work')
+  expect(text).not.toContain('fix the login form')
+  expect(text).toContain('The 5 other sessions on this computer: 3.6% of the week, $160.00.')
+})
+

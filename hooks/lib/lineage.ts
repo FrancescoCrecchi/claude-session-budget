@@ -1,5 +1,5 @@
-// Which session started which, in the desktop app. Recorded only for now: no
-// figure, view or decision reads it yet.
+// Which session started which, in the desktop app. `/budget status` shows a
+// session with the ones under it; no figure or decision reads it.
 //
 // A session's own id is the app's `local_…` id, from CLAUDE_CODE_HOST_SESSION_ID
 // (desktop only; the terminal and `claude -p` have none). The id of the session
@@ -27,4 +27,62 @@ export function parentFrom(text: string): string | null {
   let found: string | null = null
   for (const m of text.matchAll(NOTES_LINE)) found = m[1] ?? found
   return found
+}
+
+/** How the app opens a side session's first message: what the session that started it says it needs to know. */
+const BRIEF_START = 'Background (from the session that started this one):'
+
+/**
+ * A side session's task, from its first message: the app puts the background
+ * first, then a line `Task:` and the task. Null when the message is not one.
+ * The label is taken from it, or every side session would read the same.
+ */
+export function briefTask(text: string): string | null {
+  const at = text.indexOf(BRIEF_START)
+  if (at < 0) return null
+  const m = /^Task:[ \t]*\n?/m.exec(text.slice(at))
+  if (!m) return null
+  const task = text.slice(at + m.index + m[0].length).trim()
+  return task === '' ? null : task
+}
+
+/** A label stored before 0.3.0 from a side session's first message: its background, without the app's opening. */
+export function withoutBrief(head: string): string {
+  return head.startsWith(BRIEF_START) ? head.slice(BRIEF_START.length).trim() : head
+}
+
+type Linked = { sid: string; host: string | null; parent: string | null }
+
+/**
+ * This session and the ones under it, in tree order: each session followed by
+ * the ones it started, each set in `order`, and their depth (this session 0).
+ * The session's other records (a `/clear` starts a new id) come with it, at its
+ * depth. A session whose parent has no record is not reached; a loop in the
+ * links stops where it comes back.
+ */
+export function family<T extends Linked>(self: T, others: readonly T[], order: (a: T, b: T) => number): { rec: T; depth: number }[] {
+  const out: { rec: T; depth: number }[] = []
+  const used = new Set<string>()
+  const seen = new Set<string>()
+  const add = (r: T, depth: number) => {
+    used.add(r.sid)
+    out.push({ rec: r, depth })
+    if (r.host === null) return
+    for (const twin of others.filter(o => !used.has(o.sid) && o.host === r.host)) {
+      used.add(twin.sid)
+      out.push({ rec: twin, depth })
+    }
+  }
+  const visit = (host: string | null, depth: number) => {
+    if (host === null || seen.has(host)) return
+    seen.add(host)
+    for (const kid of others.filter(o => o.parent === host).sort(order)) {
+      if (used.has(kid.sid)) continue
+      add(kid, depth)
+      visit(kid.host, depth + 1)
+    }
+  }
+  add(self, 0)
+  visit(self.host, 1)
+  return out
 }

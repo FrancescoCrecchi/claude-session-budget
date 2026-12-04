@@ -6,7 +6,8 @@ import type { Figures } from './points'
 import { fmt, num } from './text'
 
 export type Command =
-  | { kind: 'status' }
+  /** `all`: every session, not only this one and the ones under it. */
+  | { kind: 'status'; all?: true }
   | { kind: 'help' }
   | { kind: 'reset' }
   | { kind: 'set'; value: number; unit: 'pct' | 'usd' | null }
@@ -20,6 +21,7 @@ const ARGS_RE = /^\s*(?:(reset)|(\+)?\s*(\$)?\s*(\d+(?:[.,]\d+)?)\s*([%$])?)?\s*
 export function parseArgs(args: string): Command {
   const text = args.trim()
   if (/^(status|show)?$/i.test(text)) return { kind: 'status' }
+  if (/^((status|show)\s+)?all$/i.test(text)) return { kind: 'status', all: true }
   if (/^help$/i.test(text)) return { kind: 'help' }
   const d = /^default(?:\s+(.*))?$/i.exec(text)
   if (d) return parseDefault(d[1]?.trim() ?? '', text)
@@ -100,7 +102,8 @@ export function apply(cmd: Command, rec: Rec, v: View, figs: Figures, opts: { us
 }
 
 export const HELP = [
-  '- `/budget` or `/budget status`: this session\'s usage and quota, and this week\'s sessions',
+  '- `/budget` or `/budget status`: this session\'s usage and quota, with the sessions it started in the desktop app',
+  '- `/budget status all`: every session on this computer this week',
   '- `/budget 25%`: sets this session\'s quota',
   '- `/budget +5%`: adds to it for this week (from the reserve once the week is used up)',
   '- `/budget reset`: back to the default quota',

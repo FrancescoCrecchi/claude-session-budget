@@ -1,7 +1,7 @@
 // The row above the prompt and the ranking pane, on the surfaces that draw them.
 import { expect, test } from 'claude-code/testing'
 
-import { overQuota, PERSON, PRESENTATION, runStep, SID, world } from './world'
+import { other, overQuota, PERSON, PRESENTATION, runStep, SID, world } from './world'
 
 const ROW_TEXT = /budget/
 
@@ -104,3 +104,40 @@ test('the pane follows the figures after /budget status opened it', async ($, on
   expect((await ui.find({ type: 'Text', text: /work/ }))?.text).toContain('3% of 5%')
   await ui.unmount()
 })
+
+/** This session, one it started, and one of its own. */
+function linked(): Record<string, unknown> {
+  return {
+    [`s:${SID}`]: { ...overQuota(2), host: 'local_me-1', parent: null },
+    's:sid-kid-0001': { ...other('sid-kid-0001', '/home/someone/api-server', 'fix the login form', 3), host: 'local_kid-1', parent: 'local_me-1' },
+    's:sid-solo-0001': { ...other('sid-solo-0001', '/home/someone/docs', 'draft the guide', 4), host: 'local_solo-1', parent: null },
+  }
+}
+
+test('the pane shows the sessions this one started, and the line for the rest, in plain text', async ($, on) => {
+  world(on, linked(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_me-1' } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as never)
+  expect((await ui.find({ type: 'Text', text: /fix the login form/ }))?.text).toContain('↳ api-server · fix the login form')
+  expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
+  expect((await ui.find({ type: 'Text', text: /other session/ }))?.text).toContain('To list every session: "/budget status all".')
+  await ui.unmount()
+})
+
+test('a pane opened by /budget status all keeps every session at the next refresh', async ($, on) => {
+  const w = world(on, linked(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_me-1' } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as never)
+  expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeTruthy()
+  await w.clock.advance(60_000)
+  expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /↳/ })).toBeFalsy()
+  // and /budget status goes back to this session's own
+  await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  await w.clock.advance(60_000)
+  expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
+  await ui.unmount()
+})
+

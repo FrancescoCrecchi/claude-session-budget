@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0 (2026-12-04)
+
+### Changed
+
+- In the desktop app, `/budget status` and its pane list this session and the
+  sessions it started (and the ones they started), each under the session that
+  started it. The other sessions get one line with their number, their share
+  of the week and their cost. Until the mod has seen a session started by
+  another one, and in the terminal, it lists every session as before.
+- A session started by another one is named by the start of its task, not by
+  the background the app's first message opens with, which read the same for
+  every such session. Labels stored before keep only the background's start.
+
+### Added
+
+- `/budget status all` lists every session on this computer this week.
+
 ## 0.2.2 (2026-12-04)
 
 ### Added

@@ -38,7 +38,24 @@ in dry run, and with ` · stopped` in enforce mode.
 
 A session under its quota starts with **This session: 3.1% of its 10% quota.**
 instead. Each session is named by its folder and the start of its first
-message. The command also opens a pane with the same figures beside the chat.
+message (for a session another one started in the desktop app, the start of
+its task). The command also opens a pane with the same figures beside the chat.
+
+In the desktop app, a session started from another one is linked to it. Once
+the mod has seen one such link, `/budget status` lists only this session and
+the sessions it started, and the ones they started, each under the session
+that started it. The other sessions get one line:
+
+> | | Session | Used | Cost |
+> |---|---|---|---|
+> | ●●●○○○○○○○ | **This session** · api-server | 3.1% of 10% | $46.10 |
+> | ●○○○○○○○○○ | ↳ api-server · fix the login form | 1.2% of 10% | $18.40 |
+> | ○○○○○○○○○○ | · ↳ web-app · record the demo | 0.4% of 10% | $6.20 |
+>
+> The 3 other sessions on this computer: 6.8% of the week, $101.30. To list every session: `/budget status all`.
+
+`/budget status all` lists every session, as above. Each session keeps its own
+quota: the sessions it started do not count toward it.
 
 ## How it counts
 
@@ -78,7 +95,8 @@ in the plugin's settings once its figures look right to you.
 
 | Command | What it does |
 |---|---|
-| `/budget` or `/budget status` | This session's usage and quota, and a pane ranking this week's sessions |
+| `/budget` or `/budget status` | This session's usage and quota, with the sessions it started in the desktop app, and a pane with the same figures |
+| `/budget status all` | The same, ranking every session on this computer this week |
 | `/budget 25%` | Sets this session's quota to 25% of the week |
 | `/budget +5%` | Adds 5 points for this week. With the week full, it takes them from the reserve |
 | `/budget reset` | Back to the default quota |
@@ -139,6 +157,13 @@ shared out after the fact. Specifically:
   it only when something asks the app for it. The advisor's share of a request is
   an estimate.
 - **Only this computer.** Sessions on another machine are "elsewhere".
+- **Which session started which comes from the desktop app's wording.** The app
+  names the session that started a side session only in the last line of the
+  first message it sends it. The mod reads that line (checked live with Claude
+  Code 2.1.334). A session started before the mod was installed or updated, or
+  one in the terminal, has no link. If the app changes that line, new sessions
+  get none either, and `/budget status` lists every session again once the old
+  links are gone.
 - **Two accounts on one computer.** Sessions of two Claude accounts share the
   store. Each session counts the week of its own readings, so their figures mix
   only if both weeks reset within the same 10 minutes. Where Claude Code names

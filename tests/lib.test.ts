@@ -3,7 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { account, observeFable, type Step } from '../hooks/lib/account'
 import { apply, parseArgs } from '../hooks/lib/command'
-import { asHostId, parentFrom } from '../hooks/lib/lineage'
+import { asHostId, briefTask, family, parentFrom, withoutBrief } from '../hooks/lib/lineage'
 import { figures, type Figures } from '../hooks/lib/points'
 import { dataDirFor } from '../hooks/lib/paths'
 import { DEFAULTS, view } from '../hooks/lib/quota'
@@ -418,6 +418,9 @@ describe('commands', () => {
   test('parses what the hook plugin accepted', () => {
     expect(parseArgs('')).toEqual({ kind: 'status' })
     expect(parseArgs('status')).toEqual({ kind: 'status' })
+    expect(parseArgs('status all')).toEqual({ kind: 'status', all: true })
+    expect(parseArgs('ALL')).toEqual({ kind: 'status', all: true })
+    expect(parseArgs('status everything').kind).toBe('unknown')
     expect(parseArgs('help')).toEqual({ kind: 'help' })
     expect(parseArgs('reset')).toEqual({ kind: 'reset' })
     expect(parseArgs('25%')).toEqual({ kind: 'set', value: 25, unit: 'pct' })
@@ -511,8 +514,52 @@ describe('lineage', () => {
     expect(parentFrom('')).toBeNull()
   })
 
+  test('a side session is named by its task, not by the background', () => {
+    const brief = `Background (from the session that started this one):\nThe review found two bugs.\n\nTask:\nFix them in \`api-server\`.\n\n${line('local_bbbb-2')}`
+    expect(briefTask(brief)?.startsWith('Fix them in `api-server`.\n\nShared notes folder')).toBe(true)
+    expect(briefTask('Task:\nnot a brief')).toBeNull()
+    expect(briefTask('Background (from the session that started this one): no task line')).toBeNull()
+    expect(withoutBrief('Background (from the session that started this one): The review found')).toBe('The review found')
+    expect(withoutBrief('fix the login bug')).toBe('fix the login bug')
+  })
+
   test("only the app's ids are kept", () => {
     expect(asHostId('local_0c1d0000-0000-4000-8000-000000000003')).toBe('local_0c1d0000-0000-4000-8000-000000000003')
     for (const bad of [undefined, null, '', 'local_', 'cse_1234', 'local_a b', 'local_../x', 42]) expect(asHostId(bad)).toBeNull()
   })
 })
+
+describe('family', () => {
+  type N = { sid: string; host: string | null; parent: string | null; pts: number }
+  const n = (sid: string, host: string | null, parent: string | null, pts = 1): N => ({ sid, host, parent, pts })
+  const byPts = (a: N, b: N) => b.pts - a.pts
+  const shape = (rows: { rec: N; depth: number }[]) => rows.map(r => `${r.depth}:${r.rec.sid}`)
+
+  test('each session is followed by the ones it started, the larger first, at any depth', () => {
+    const me = n('me', 'local_me', null)
+    const others = [
+      n('small', 'local_small', 'local_me', 1),
+      n('big', 'local_big', 'local_me', 5),
+      n('grandkid', 'local_gk', 'local_big', 2),
+      n('stranger', 'local_x', null, 9),
+    ]
+    expect(shape(family(me, others, byPts))).toEqual(['0:me', '1:big', '2:grandkid', '1:small'])
+  })
+
+  test("a session's other records come with it; one whose parent has no record is left out", () => {
+    const me = n('me', 'local_me', null)
+    const others = [n('me-before-clear', 'local_me', null), n('kid', 'local_kid', 'local_me'), n('orphan', 'local_o', 'local_gone')]
+    expect(shape(family(me, others, byPts))).toEqual(['0:me', '0:me-before-clear', '1:kid'])
+  })
+
+  test('a loop in the links stops where it comes back', () => {
+    const me = n('a', 'local_a', 'local_b')
+    const others = [n('b', 'local_b', 'local_a'), n('c', 'local_c', 'local_b')]
+    expect(shape(family(me, others, byPts))).toEqual(['0:a', '1:b', '2:c'])
+  })
+
+  test('outside the desktop app a session is alone', () => {
+    expect(shape(family(n('me', null, null), [n('kid', 'local_k', null)], byPts))).toEqual(['0:me'])
+  })
+})
+

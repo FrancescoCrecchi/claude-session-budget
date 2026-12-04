@@ -227,3 +227,19 @@ describe('the default quota', () => {
     )
   })
 })
+
+describe('the line for the sessions left out', () => {
+  test('how many, how much, and where to see them all', () => {
+    expect(t.restText(3, 6.8, 101.3)).toBe('The 3 other sessions on this computer: 6.8% of the week, $101.30. To list every session: `/budget status all`.')
+    expect(t.restText(1, 0.4, 6, t.PLAIN)).toBe('The 1 other session on this computer: 0.4% of the week, $6.00. To list every session: "/budget status all".')
+    expect(t.restText(0, 0, 0)).toBe('No other session on this computer used any of the week.')
+  })
+
+  test('a session under another is marked by its depth', () => {
+    const r = { label: 'web-app · record the demo', points: 1, limit: 10, usd: 6, isSelf: false }
+    expect(t.rankTable([{ ...r, depth: 2 }])).toContain('| · ↳ web-app · record the demo |')
+    expect(t.rankLine({ ...r, depth: 1 }).endsWith('↳ web-app · record the demo')).toBe(true)
+    expect(t.rankLine(r).endsWith('  web-app · record the demo')).toBe(true)
+  })
+})
+

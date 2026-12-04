@@ -123,7 +123,10 @@ spending goes to them, even if part of it came from claude.ai at the same time.
 quota, extra, reserve, warned, weekWarned, stopped, account, host, parent }`, each bar
 `{ cur, seenAt, segs: [[value, usd, since]], obs: [[sent, done, value]] }`.
 
-- `head` is the start of the first prompt, shown in the ranking.
+- `head` is the start of the first prompt, shown in the ranking. *(changed in
+  0.3.0)* For a side session, the start of its task: the app's first message
+  opens with a background (`Background (from the session that started this
+  one):`), then a line `Task:` and the task.
 - *(added in 0.2.2)* `host` is the desktop app's id of the session (`local_…`, from
   `CLAUDE_CODE_HOST_SESSION_ID`); `parent` is the app's id of the session that
   started it. The parent is in no API: the app writes it as the last line of a
@@ -131,9 +134,9 @@ quota, extra, reserve, warned, weekWarned, stopped, account, host, parent }`, ea
   … side-session-notes/local_<id>"), and the mod reads it there, from the first
   message it sees, sent as a person. That is the app's wording, not a contract:
   if it changes, no parent is found. Checked against the app's own list of who
-  started whom; outside the app both are null. Nothing reads them yet: they are
-  the ground for grouping a session with the ones it started. One session can
-  hold several records (a `/clear` starts a new session id), so grouping goes by
+  started whom; outside the app both are null. Since 0.3.0, `/budget status`
+  groups a session with the ones it started (Commands). One session can hold
+  several records (a `/clear` starts a new session id), so grouping goes by
   `host`, not by key.
 - About 3 KB per session-week. The 820 KB test had no measurable cost. Reading
   every record, as each session does every 5 seconds at most: 9 ms for 50
@@ -195,7 +198,19 @@ refused; a delivery entering a stopped session and stopping at its first step.
 ## Commands
 
 `/budget`, `/budget 25%`, `/budget 250$`, `/budget +5%`, `/budget +50$`,
-`/budget reset`, `/budget status` (opens the ranking), `/budget help`.
+`/budget reset`, `/budget status` (opens the ranking), `/budget status all`,
+`/budget help`.
+
+- *(added in 0.3.0)* **Whose sessions `/budget status` ranks.** Once a record
+  the session reads has a `parent`, the ranking holds this session and the ones
+  under it in the desktop app, in tree order: each session followed by the ones
+  it started, the larger first (`family` in `lineage.ts`). A session that used
+  nothing this week is kept only to hold one under it that did. The rest is one
+  line: how many used the week, their points on the all-models bar, and their
+  cost. With no `parent` anywhere (the terminal, or before the app has linked
+  any) it ranks every session, as before. `/budget status all` always does. The
+  pane remembers which of the two opened it, across the 60 s refresh. The links
+  change no figure or decision: each session keeps its own quota.
 
 - **Claude cannot run them**: the Skill tool refuses a mod's command.
 - **Changes come only from the person.** A typed `/budget` must reach
