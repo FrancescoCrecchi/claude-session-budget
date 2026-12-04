@@ -45,6 +45,11 @@ export type Rec = {
   weekWarned: boolean
   /** The model was stopped by a block it has not been told the end of. */
   stopped: boolean
+  /**
+   * The signed-in account the figures belong to, when the engine names it;
+   * null when it does not (records of 0.2.0 and earlier have none either).
+   */
+  account: string | null
 }
 
 /** A drop this large (points) may be a restart of the plan; a smaller one is a late response. */
@@ -74,15 +79,58 @@ export function newRec(sid: string, cwd: string, now: number): Rec {
     warned: 0,
     weekWarned: false,
     stopped: false,
+    account: null,
   }
 }
 
-/** A record read from the store, or null when it is not one this version can use. */
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+const isNumOrNull = (x: unknown): x is number | null => x === null || isNum(x)
+const isTriple = (x: unknown): boolean => Array.isArray(x) && x.length === 3 && x.every(isNum)
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)
+
+function isBar(x: unknown): x is BarRec {
+  return (
+    isObj(x) &&
+    isNumOrNull(x.cur) &&
+    isNum(x.seenAt) &&
+    isNum(x.usd) &&
+    Array.isArray(x.segs) &&
+    x.segs.every(isTriple) &&
+    Array.isArray(x.obs) &&
+    x.obs.every(isTriple)
+  )
+}
+
+/**
+ * A record read from the store, or null when it is not one this version can
+ * use. Everything the figures and the decisions read is checked, down to each
+ * reading: one broken record would otherwise fail every session's count.
+ */
 export function asRec(value: unknown): Rec | null {
-  if (!value || typeof value !== 'object') return null
-  const r = value as Partial<Rec>
-  if (r.v !== 1 || typeof r.sid !== 'string' || !r.bars || !r.bars.all || !r.bars.fable) return null
-  return r as Rec
+  if (!isObj(value)) return null
+  const r = value
+  if (r.v !== 1 || typeof r.sid !== 'string' || r.sid === '') return null
+  if (!isObj(r.bars) || !isBar(r.bars.all) || !isBar(r.bars.fable)) return null
+  if (!(r.week === null || typeof r.week === 'string') || !isNumOrNull(r.resetsAt)) return null
+  if (!isNum(r.updatedAt) || !isNumOrNull(r.lastCost) || !isNum(r.extra) || !isNum(r.warned)) return null
+  const q = r.quota
+  if (q !== null && !(isObj(q) && (q.unit === 'pct' || q.unit === 'usd') && isNum(q.value))) return null
+  const res = r.reserve
+  if (res !== null && !(isObj(res) && isNum(res.granted) && isNum(res.base))) return null
+  return {
+    ...(r as unknown as Rec),
+    // what only labels or flags: a safe value rather than a refusal
+    cwd: typeof r.cwd === 'string' ? r.cwd : '',
+    head: typeof r.head === 'string' ? r.head : '',
+    weekWarned: r.weekWarned === true,
+    stopped: r.stopped === true,
+    account: typeof r.account === 'string' && r.account !== '' ? r.account : null,
+  }
+}
+
+/** A record of this version's shape that `asRec` refuses: safe to remove. One of another version is not. */
+export function isBrokenRec(value: unknown): boolean {
+  return isObj(value) && value.v === 1 && asRec(value) === null
 }
 
 const TEN_MINUTES = 10 * 60 * 1000
@@ -102,11 +150,37 @@ export function rollWeek(rec: Rec, week: { id: string; at: number }): boolean {
   if (rec.week !== null && !rec.week.startsWith('local:') && rec.resetsAt !== null && week.at < rec.resetsAt) return false
   rec.week = week.id
   rec.resetsAt = week.at
+  emptyWeek(rec)
+  return true
+}
+
+/**
+ * What belongs to one week of one account: the bars, what was added, the
+ * warnings shown, a block's stop. The quota stays.
+ */
+function emptyWeek(rec: Rec): void {
   rec.bars = { all: bar(), fable: bar() }
   rec.extra = 0
   rec.reserve = null
   rec.warned = 0
   rec.weekWarned = false
+  rec.stopped = false
+}
+
+/**
+ * Stamps the record with the signed-in account. A record that changes account
+ * starts over, its week included: the other account's bars, and a reset time
+ * that would refuse this account's readings as an older week. An unknown id
+ * (withheld, not read yet) changes nothing; a record without one is only stamped.
+ */
+export function switchAccount(rec: Rec, id: string | null): boolean {
+  if (!id || rec.account === id) return false
+  const before = rec.account
+  rec.account = id
+  if (before === null) return false
+  rec.week = null
+  rec.resetsAt = null
+  emptyWeek(rec)
   return true
 }
 

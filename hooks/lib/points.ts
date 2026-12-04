@@ -202,12 +202,36 @@ function barFigure(recs: Rec[], key: BarKey, points: Record<string, SessionFig>)
   return fig
 }
 
-/** The week's figures, from every session's record. Records of a week that has ended count for nothing. */
-export function figures(all: readonly Rec[], now: number): Figures {
-  const live = all.filter(r => r.week !== null && !r.week.startsWith('local:') && r.resetsAt !== null && r.resetsAt > now)
-  // the week of the most recent record; another live week is a plan whose reset moved
+/** The session the figures are for, and its signed-in account (null when the engine does not name it). */
+export type Self = { sid: string; account: string | null }
+
+function newest(recs: readonly Rec[]): Rec | null {
   let latest: Rec | null = null
-  for (const r of live) if (!latest || r.updatedAt > latest.updatedAt) latest = r
+  for (const r of recs) if (!latest || r.updatedAt > latest.updatedAt) latest = r
+  return latest
+}
+
+/**
+ * The week's figures, from every session's record. Records of a week that has
+ * ended count for nothing, and so do those of another account: two accounts
+ * can share this computer's store, each with its own bar and week.
+ */
+export function figures(all: readonly Rec[], now: number, self?: Self): Figures {
+  const account = self?.account ?? null
+  const live = all.filter(
+    r =>
+      r.week !== null &&
+      !r.week.startsWith('local:') &&
+      r.resetsAt !== null &&
+      r.resetsAt > now &&
+      // a record without an account may be this one's: it counts if its week is
+      (account === null || r.account === null || r.account === account),
+  )
+  // the week of the most recent record of this account (another live week is a
+  // plan whose reset moved); without an id, the session's own week: the newest
+  // record may be another account's. A session with neither has no figures yet.
+  const own = self ? live.find(r => r.sid === self.sid) : undefined
+  const latest = newest(account === null ? [] : live.filter(r => r.account === account)) ?? own ?? (self ? null : newest(live))
   const week = latest?.week ?? null
   const recs = live.filter(r => r.week === week)
   const sessions: Record<string, SessionFig> = {}

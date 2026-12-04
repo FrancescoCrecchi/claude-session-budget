@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.2.1 (2026-12-04)
+
+### Fixed
+
+- Two Claude accounts sharing one `~/.claude`: a session's figures followed
+  whichever account's session wrote last, so the row could flip between the
+  two weeks, and in enforce mode one account's full week could stop the other's
+  sessions. Each session now counts the week of its own readings. A new session
+  counts none until its first response brings a reading: until then
+  `/budget status` says "not measured yet" and ranks only itself, and in
+  enforce mode the week cap lets its first request through.
+- Each record also carries the signed-in account where Claude Code names it to
+  the mod. Records of another account are then left out, and a session whose
+  account changes starts its week over. Claude Code 2.1.334 names it only to a
+  mod that managed settings enable (checked headless; the engine's reason is in
+  the log's `account withheld: …` line): elsewhere only the first fix applies.
+- One broken record in the store made every session's count fail, and in
+  enforce mode a session could stay stopped on its last figures. Records are
+  now checked down to each reading. A broken one is skipped and removed at the
+  hourly prune; a record of another version is left alone. A refresh that fails
+  stops nothing, takes the row away and is logged once as `error`; `/budget`
+  says the budgets could not be read. A failure while loading (the old log, the
+  session's cost) no longer skips the first notice and the 60-second timer.
+- A block that started at the 60-second refresh or through `/budget 3%` was
+  never told: no `would-block` or `block` line, no notice, and in enforce mode
+  the turn stopped with nothing in the transcript. Every change of the
+  session's state now goes through one place, which logs a block's start and
+  end once and shows the notice. A command's reply says it instead.
+- The week cap lapsed when the Fable bar read higher than the all-models one
+  but long ago, even with the all-models bar fresh and past the cap. A bar past
+  the cap with a reading under 30 minutes old now holds the week. The line on a
+  stale week no longer says the next request reads the Fable bar again: only a
+  plan card does.
+- A Fable window that resets at another time than the all-models one emptied
+  the record mid-week, and then no all-models reading counted. Only the
+  all-models window moves a record to another week now.
+- A session stopped by a block that ended by itself (a new week, a higher
+  default) stayed marked as stopped, so a later `/budget +5%` could send a
+  resume note for a stop long over.
+- The pane kept the figures of the last `/budget status`. It now follows each
+  count and the 60-second refresh.
+
+### Changed
+
+- A session on a plan is refused a dollar quota even before its first reading
+  of the week (with the change above it has no figures until then).
+
 ## 0.2.0 (2026-12-04)
 
 ### Added

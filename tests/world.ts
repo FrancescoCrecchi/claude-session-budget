@@ -26,6 +26,25 @@ export function overQuota(points: number): Rec {
   return rec
 }
 
+/**
+ * A session's record in the week that resets at `resetsAt`: one request per
+ * value read, $10 each, a minute apart, the last one at `end`.
+ */
+export function inWeek(sid: string, resetsAt: string, values: number[], end: number, acct: string | null = null): Rec {
+  const rec = newRec(sid, '/elsewhere', end)
+  rec.account = acct
+  let cost = 0
+  let t = end - values.length * 60_000
+  for (const value of values) {
+    cost += 10
+    account(rec, {
+      sent: t, now: (t += 60_000), cost, priced: 10, model: 'claude-opus-5-5', advisorFable: false,
+      reading: { value, resetsAt }, plan: true, fableValue: null,
+    })
+  }
+  return rec
+}
+
 /** Another session's record, in another folder, at `points` points of the plan. */
 export function other(sid: string, cwd: string, head: string, points = 2): Rec {
   const rec = overQuota(points)
@@ -39,8 +58,12 @@ export function other(sid: string, cwd: string, head: string, points = 2): Rec {
  * `$.store` over `store` itself, so a test can write what another session
  * would, while the plugin runs.
  */
-function liveStore(on: On, store: Record<string, unknown>) {
+function liveStore(on: On, store: Record<string, unknown>, fail: Fail) {
   const copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)))
+  on('store.keys', () => {
+    if (fail.store) throw new Error('store unreadable')
+    return { value: Object.keys(store) }
+  })
   on('store.get', (_, e) => ({ value: copy(store[e.key]) }))
   on('store.set', (_, e) => {
     store[e.key] = copy(e.value)
@@ -50,7 +73,20 @@ function liveStore(on: On, store: Record<string, unknown>) {
     delete store[e.key]
     return { value: undefined }
   })
-  on('store.keys', () => ({ value: Object.keys(store) }))
+}
+
+/** Switches a test turns on to make a part of the engine fail. */
+export type Fail = { store?: boolean; read?: boolean }
+
+/** What the engine beneath answers, beyond the defaults. */
+export type WorldOptions = {
+  /** The signed-in account's id, read at each call; without it the engine has no identity call (as in the kit). */
+  account?: () => string | undefined
+  /** The identity call answers `{ deny }`, as the privacy mods answer a mod. */
+  withheld?: boolean
+  /** The plan's weekly bar as each response reports it; 40% of the week that resets at RESET by default. */
+  reading?: () => { value: number; resetsAt: string }
+  fail?: Fail
 }
 
 export type World = { aborted: string[]; dropped: string[]; submitted: string[]; filled: string[]; logs: string[]; written: string[]; next: { steps: number } }
@@ -62,10 +98,12 @@ export function world(
   files: Record<string, string> = {},
   cost: () => number = () => 500,
   hookEnv = true,
+  opts: WorldOptions = {},
 ): World & { clock: ReturnType<typeof mock.clock> } {
+  const fail = opts.fail ?? {}
   const w: World = { aborted: [], dropped: [], submitted: [], filled: [], logs: [], written: [], next: { steps: 0 } }
   const clock = mock.clock(on, { now: T0 })
-  liveStore(on, store)
+  liveStore(on, store, fail)
   mock.env(on, { HOME: '/home/someone' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'budget' } }))
@@ -73,17 +111,28 @@ export function world(
   on('session.surfaces', () => ({ value: ['desktop'] }))
   // an engine without the call (CLI 2.1.316) has no implementation for it
   if (hookEnv) on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/home/someone/.claude/plugins/data/session-budget' } }))
-  on('session.usage', () => ({
-    value: {
-      startedAt: T0,
-      context: { tokens: 1000, window: 200000, percent: 1 },
-      rateLimits: [{ kind: 'seven_day', percentUsed: 40, resetsAt: RESET }],
-      cost: { usd: cost() },
-    },
-  }))
+  if (opts.withheld) on('session.identity', () => ({ value: { deny: 'withheld from user-tier plugins' } }))
+  if (opts.account) {
+    const id = opts.account
+    on('session.identity', () => ({ value: { kind: 'claude.ai', accountId: id(), isVerified: false } }))
+  }
+  on('session.usage', () => {
+    const r = opts.reading?.() ?? { value: 40, resetsAt: RESET }
+    return {
+      value: {
+        startedAt: T0,
+        context: { tokens: 1000, window: 200000, percent: 1 },
+        rateLimits: [{ kind: 'seven_day', percentUsed: r.value, resetsAt: r.resetsAt }],
+        cost: { usd: cost() },
+      },
+    }
+  })
   on('settings.read', () => ({ value: { advisorModel: 'fable' } }))
   on('fs.exists', (_, e) => ({ value: e.path in files }))
-  on('fs.read', (_, e) => ({ value: files[e.path] ?? '' }))
+  on('fs.read', (_, e) => {
+    if (fail.read) throw new Error('unreadable')
+    return { value: files[e.path] ?? '' }
+  })
   on('fs.write', (_, e) => {
     w.written.push(e.path)
     if (e.path.endsWith('.log')) w.logs = e.text.split('\n').filter(l => l !== '')

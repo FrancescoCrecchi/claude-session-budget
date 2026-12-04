@@ -2,7 +2,13 @@
 // the hooks each test registers, standing for the engine.
 import { expect, mock, test } from 'claude-code/testing'
 
-import { other, overQuota, PEER, PERSON, PRESENTATION, runStep, SID, world } from './world'
+import { inWeek, other, overQuota, PEER, PERSON, PRESENTATION, runStep, SID, T0, world } from './world'
+import { weekOf } from '../hooks/lib/record'
+
+// made-up account ids; the other account's week resets at another time
+const ACCOUNT_A = 'acct-a'
+const ACCOUNT_B = 'acct-b'
+const OTHER_RESET = '2026-12-05T08:00:00.000Z'
 
 
 test('dry run: a session over its quota is never stopped', async ($, on) => {
@@ -168,4 +174,184 @@ test('a typed message is stored as a label without its tags', async ($, on) => {
   await $.prompt.submit({ text: '<artifact-view-context artifact="1">{}</artifact-view-context>', origin: PERSON, wait: false })
   await $.prompt.submit({ text: '<system-reminder>x</system-reminder>fix the <b>login</b> bug', origin: PERSON, wait: false })
   expect((store[`s:${SID}`] as { head: string }).head).toBe('fix the login bug')
+})
+
+test('the log says whether the engine names the account, never the id', async ($, on) => {
+  const w = world(on, {}, {}, () => 500, true, { withheld: true })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(w.logs.some(l => l.endsWith(' account withheld: withheld from user-tier plugins'))).toBe(true)
+})
+
+for (const withId of [true, false]) {
+  test(`enforce: another account's full week does not stop this session (${withId ? 'with' : 'without'} an account id)`, { options: { mode: 'enforce' } }, async ($, on) => {
+    const mine = overQuota(3)
+    mine.account = withId ? ACCOUNT_A : null
+    // the other account's session wrote last, and its week is past the cap
+    const theirs = inWeek('sid-bbbb-0002', OTHER_RESET, [93, 94, 95], T0 - 60_000, withId ? ACCOUNT_B : null)
+    const w = world(on, { [`s:${SID}`]: mine, 's:sid-bbbb-0002': theirs }, {}, () => 500, true, withId ? { account: () => ACCOUNT_A } : {})
+    await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+
+    const submitted = await $.prompt.submit({ text: 'go on', origin: PERSON, wait: false })
+    expect(submitted.drop).toBeUndefined()
+    const tool = await $.tool.call({ tool: 'Bash', command: 'ls' })
+    expect(tool.deny).toBeUndefined()
+    await runStep($)
+    expect(w.aborted).toHaveLength(0)
+    const status = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+    expect(status.text).not.toContain('95%')
+  })
+}
+
+test('a session whose account changes starts its week over, and counts the new one', async ($, on) => {
+  const store: Record<string, unknown> = { [`s:${SID}`]: { ...overQuota(3), account: ACCOUNT_A } }
+  // now signed in as B, whose week resets earlier than A's
+  const w = world(on, store, {}, () => 500, true, { account: () => ACCOUNT_B, reading: () => ({ value: 5, resetsAt: OTHER_RESET }) })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await runStep($)
+  const rec = store[`s:${SID}`] as { account: string; week: string; bars: { all: { cur: number; usd: number } } }
+  expect(rec.account).toBe(ACCOUNT_B)
+  expect(rec.week).toBe(weekOf(OTHER_RESET)?.id ?? 'x')
+  expect(rec.bars.all.cur).toBe(5)
+  // the log says so, and never names the account
+  expect(w.logs.some(l => l.includes('account changed: the week starts over'))).toBe(true)
+  expect(w.logs.join('\n')).not.toContain(ACCOUNT_B)
+})
+
+test('enforce: a broken record in the store is skipped and pruned, and /budget still works', { options: { mode: 'enforce' } }, async ($, on) => {
+  const store: Record<string, unknown> = {
+    [`s:${SID}`]: overQuota(12),
+    's:sid-bad-0002': { v: 1, sid: 'sid-bad-0002', bars: { all: {}, fable: {} } },
+    // a record of another version is not this one's to remove
+    's:sid-new-0003': { v: 2, sid: 'sid-new-0003', updatedAt: T0 },
+    default: { v: 1, pct: 10, at: 0 },
+  }
+  world(on, store)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const done = await $.command.run({ command: 'budget', args: '+5%', origin: PERSON, presentation: PRESENTATION })
+  expect(done.text).toContain('Done: added 5%')
+  expect('s:sid-bad-0002' in store).toBe(false)
+  expect('s:sid-new-0003' in store).toBe(true)
+  expect('default' in store).toBe(true)
+})
+
+test('enforce: when the budgets cannot be read, nothing is stopped', { options: { mode: 'enforce' } }, async ($, on) => {
+  const fail = { store: false }
+  const w = world(on, { [`s:${SID}`]: overQuota(12) }, {}, () => 500, true, { fail })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect((await $.tool.call({ tool: 'Bash', command: 'ls' })).deny).toBeDefined()
+
+  fail.store = true
+  await w.clock.advance(60_000) // the timer's refresh fails
+  const tool = await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(tool.deny).toBeUndefined()
+  await runStep($)
+  expect(w.aborted).toHaveLength(0)
+  const submitted = await $.prompt.submit({ text: 'go on', origin: PERSON, wait: false })
+  expect(submitted.drop).toBeUndefined()
+  expect(w.logs.some(l => l.includes('error refresh'))).toBe(true)
+})
+
+test('enforce: a log that cannot be read keeps neither the first settle nor the timer from running', { options: { mode: 'enforce' } }, async ($, on) => {
+  const store: Record<string, unknown> = { [`s:${SID}`]: overQuota(3) }
+  const log = `/home/someone/.claude/plugins/data/session-budget/log/${SID}.log`
+  const w = world(on, store, { [log]: 'an old line' }, () => 500, true, { fail: { read: true } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  // the first settle ran
+  expect(w.logs.some(l => l.includes('reading all='))).toBe(true)
+  // and the 60 s timer decides again: a default set by another session stops this one
+  store.default = { v: 1, pct: 2, at: 0 }
+  await w.clock.advance(60_000)
+  expect((await $.tool.call({ tool: 'Bash', command: 'ls' })).deny).toContain('has used its quota')
+})
+
+test('dry run: a block that starts at the 60 s refresh is told, in the log and to the person', async ($, on) => {
+  const store: Record<string, unknown> = { [`s:${SID}`]: overQuota(3) }
+  const w = world(on, store)
+  const session = mock.session(on)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(w.logs.some(l => l.includes('would-block'))).toBe(false)
+  store.default = { v: 1, pct: 2, at: 0 } // another session lowers the default
+  await w.clock.advance(60_000)
+  expect(w.logs.some(l => l.includes('would-block 3/2pct'))).toBe(true)
+  const notices = session.appended().map(r => JSON.stringify(r.message))
+  expect(notices.some(n => n.includes('Dry run: it goes on'))).toBe(true)
+  // told once: the next refreshes find it still over
+  await w.clock.advance(120_000)
+  expect(w.logs.filter(l => l.includes('would-block')).length).toBe(1)
+})
+
+test('enforce: a block that starts at the 60 s refresh is in the transcript before the turn is stopped', { options: { mode: 'enforce' } }, async ($, on) => {
+  const store: Record<string, unknown> = { [`s:${SID}`]: overQuota(3) }
+  const w = world(on, store)
+  const session = mock.session(on)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  store.default = { v: 1, pct: 2, at: 0 }
+  await w.clock.advance(60_000)
+  await runStep($)
+  expect(w.aborted).toEqual(['turn-1'])
+  expect(w.logs.some(l => l.includes(' block 3/2pct'))).toBe(true)
+  const notices = session.appended().map(r => JSON.stringify(r.message))
+  expect(notices.some(n => n.includes('has used its quota: 3% of 2%. It is stopped.'))).toBe(true)
+})
+
+test('/budget 3% that puts the session over its quota is logged as a block', async ($, on) => {
+  const w = world(on, { [`s:${SID}`]: overQuota(5) })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const out = await $.command.run({ command: 'budget', args: '3%', origin: PERSON, presentation: PRESENTATION })
+  expect(out.text).toContain('This session has used its quota: 5% of 3%.')
+  expect(w.logs.some(l => l.includes('would-block 5/3pct'))).toBe(true)
+  // back under it: one unblock line
+  await $.command.run({ command: 'budget', args: '25%', origin: PERSON, presentation: PRESENTATION })
+  expect(w.logs.filter(l => l.includes(' unblock ')).length).toBe(1)
+})
+
+test('enforce: a block that ended by itself leaves no resume note for a later /budget', { options: { mode: 'enforce' } }, async ($, on) => {
+  const store: Record<string, unknown> = { [`s:${SID}`]: overQuota(12) }
+  const w = world(on, store)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect((await $.prompt.submit({ text: 'go on', origin: PERSON, wait: false })).drop).toBeDefined()
+
+  // the block ends by itself: another session raises the default
+  store.default = { v: 1, pct: 20, at: 0 }
+  await w.clock.advance(60_000)
+  expect((store[`s:${SID}`] as { stopped: boolean }).stopped).toBe(false)
+  // over again, with no request refused since
+  store.default = { v: 1, pct: 10, at: 0 }
+  await w.clock.advance(60_000)
+  const done = await $.command.run({ command: 'budget', args: '+5%', origin: PERSON, presentation: PRESENTATION })
+  expect(done.text).toContain('Done: added 5%')
+  await w.clock.advance(300)
+  expect(w.submitted.some(t => t.includes('can go on'))).toBe(false)
+})
+
+test('a new session on a plan, before its first reading, still gets no dollar quota', async ($, on) => {
+  world(on, { 's:sid-bbbb-0002': other('sid-bbbb-0002', '/home/someone/api-server', 'x', 3) })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const out = await $.command.run({ command: 'budget', args: '50$', origin: PERSON, presentation: PRESENTATION })
+  expect(out.text).toContain('Not applied')
+})
+
+test('a block first seen by /budget help is told: the help says nothing of it', async ($, on) => {
+  const store: Record<string, unknown> = { [`s:${SID}`]: overQuota(3) }
+  world(on, store)
+  const session = mock.session(on)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  store.default = { v: 1, pct: 2, at: 0 } // before the 60 s refresh reads it
+  await $.command.run({ command: 'budget', args: 'help', origin: PERSON, presentation: PRESENTATION })
+  const notices = session.appended().map(r => JSON.stringify(r.message))
+  expect(notices.some(n => n.includes('Dry run: it goes on'))).toBe(true)
+})
+
+test('without an account id, a new session counts no week until its first reading', async ($, on) => {
+  // one account, the id withheld: another session of it is at 40% of the same week
+  world(on, { 's:sid-bbbb-0002': other('sid-bbbb-0002', '/home/someone/api-server', 'fix the login', 3) }, {}, () => 500, true, { withheld: true })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const before = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  expect(before.text).toContain('not measured yet')
+  expect(before.text).not.toContain('api-server')
+  // its first response brings the reading: the week, and the other session, come back
+  await runStep($)
+  const after = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  expect(after.text).toContain('api-server')
+  expect(after.text).not.toContain('not measured yet')
 })

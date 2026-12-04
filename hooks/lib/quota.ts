@@ -97,15 +97,22 @@ export function view(rec: Rec, figs: Figures, cfg: Config, now: number): View {
   if (cfg.weekCap) {
     // the session is held by every bar it uses; one that used nothing yet by all of them
     const usedAny = (s?.usd.all ?? 0) > 0 || (s?.usd.fable ?? 0) > 0
-    let best: { used: number; bar: BarKey; seenAt: number } | null = null
+    const ceiling = 100 - cfg.reservePct
+    type Pick = { used: number; bar: BarKey; seenAt: number }
+    let best: Pick | null = null
+    // a bar past the ceiling with a fresh reading holds the week, even below a
+    // higher one read long ago: the Fable bar is read again only with a plan card
+    let held: Pick | null = null
     for (const key of ['all', 'fable'] as const) {
       const b = figs.bars[key]
       if (b.week === null) continue
       if (key === 'fable' && usedAny && !((s?.usd.fable ?? 0) > 0)) continue
-      if (!best || b.week > best.used) best = { used: b.week, bar: key, seenAt: b.seenAt }
+      const p = { used: b.week, bar: key, seenAt: b.seenAt }
+      if (!best || p.used > best.used) best = p
+      if (p.used >= ceiling && now - p.seenAt <= cfg.staleMs && (!held || p.used > held.used)) held = p
     }
+    if (held) best = held
     if (best) {
-      const ceiling = 100 - cfg.reservePct
       const granted = rec.reserve?.granted ?? 0
       const spare = granted > 0 ? Math.max(0, granted - (own.pct - (rec.reserve?.base ?? 0))) : 0
       let others = 0

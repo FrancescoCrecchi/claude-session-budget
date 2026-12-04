@@ -6,7 +6,7 @@ import { apply, parseArgs } from '../hooks/lib/command'
 import { figures, type Figures } from '../hooks/lib/points'
 import { dataDirFor } from '../hooks/lib/paths'
 import { DEFAULTS, view } from '../hooks/lib/quota'
-import { newRec, weekOf, type Rec } from '../hooks/lib/record'
+import { asRec, newRec, weekOf, type Rec } from '../hooks/lib/record'
 import { parseUsage } from '../hooks/lib/usage'
 
 const RESET = '2026-12-06T21:00:00.000Z'
@@ -163,6 +163,14 @@ describe('restarts and weeks', () => {
     expect(f.sessions.a).toBeUndefined()
   })
 
+  test('a new week ends the block the session was stopped by', () => {
+    const a = session('a')
+    step(a, T0, 5, 40)
+    a.rec.stopped = true
+    step(a, Date.parse(RESET) + MIN, 1, 0, { reading: { value: 0, resetsAt: NEXT_RESET } })
+    expect(a.rec.stopped).toBe(false)
+  })
+
   test("a reading of the next week empties the record but keeps the quota", () => {
     const a = session('a')
     step(a, T0, 5, 40)
@@ -173,6 +181,92 @@ describe('restarts and weeks', () => {
     expect(a.rec.extra).toBe(0)
     expect(a.rec.quota).toEqual({ unit: 'pct', value: 25 })
     expect(a.rec.bars.all.usd).toBe(1)
+  })
+})
+
+describe('two accounts on one computer', () => {
+  // made-up ids; another account's week resets at another time
+  const A = 'acct-a'
+  const B = 'acct-b'
+  const OTHER_RESET = '2026-12-05T08:00:00.000Z'
+
+  function inWeek(sid: string, reset: string, values: number[], end: number, account: string | null): Rec {
+    const s = session(sid)
+    let t = end - values.length * MIN
+    for (const value of values) step(s, (t += MIN), 10, null, { reading: { value, resetsAt: reset } })
+    s.rec.account = account
+    return s.rec
+  }
+
+  test('a session counts only the records of its own account, whichever wrote last', () => {
+    const a = inWeek('a', RESET, [70, 71, 72], T0, A)
+    const b = inWeek('b', OTHER_RESET, [1, 2, 3], T0 + MIN, B) // the newest record
+    const fa = figures([a, b], T0 + 2 * MIN, { sid: 'a', account: A })
+    expect(fa.bars.all.value).toBe(72)
+    expect(fa.sessions.b).toBeUndefined()
+    const fb = figures([a, b], T0 + 2 * MIN, { sid: 'b', account: B })
+    expect(fb.bars.all.value).toBe(3)
+    expect(fb.sessions.a).toBeUndefined()
+    // a new session of account A, before its first reading: the week of A's records
+    const c = newRec('c', '/work', T0)
+    c.account = A
+    expect(figures([a, b, c], T0 + 2 * MIN, { sid: 'c', account: A }).bars.all.value).toBe(72)
+  })
+
+  test("in the same week, another account's record never counts", () => {
+    const a = inWeek('a', RESET, [30, 31], T0, A)
+    const b = inWeek('b', RESET, [50, 51], T0 + MIN, B)
+    const f = figures([a, b], T0 + 2 * MIN, { sid: 'a', account: A })
+    expect(f.bars.all.value).toBe(31)
+    expect(f.sessions.b).toBeUndefined()
+  })
+
+  test('without an account id, a session keeps to its own week, not the newest record', () => {
+    const a = inWeek('a', RESET, [70, 71, 72], T0, null)
+    const b = inWeek('b', OTHER_RESET, [1, 2, 3], T0 + MIN, null)
+    expect(figures([a, b], T0 + 2 * MIN, { sid: 'a', account: null }).bars.all.value).toBe(72)
+    expect(figures([a, b], T0 + 2 * MIN, { sid: 'b', account: null }).bars.all.value).toBe(3)
+    // a new session with no id and no reading yet has no figures: nothing to stop it on
+    const c = newRec('c', '/work', T0)
+    const fc = figures([a, b, c], T0 + 2 * MIN, { sid: 'c', account: null })
+    expect(fc.bars.all.value).toBeNull()
+    expect(fc.week).toBeNull()
+  })
+
+  test('records without an account (an older version, an engine that withholds the id) count in the same week', () => {
+    const a = inWeek('a', RESET, [70, 71], T0, A)
+    const old = inWeek('old', RESET, [71, 72], T0 + MIN, null)
+    const f = figures([a, old], T0 + 2 * MIN, { sid: 'a', account: A })
+    expect(f.bars.all.value).toBe(72)
+    expect(f.sessions.old).toBeDefined()
+  })
+})
+
+describe('records read from the store', () => {
+  test('a record the figures cannot use is refused, however deep the fault', () => {
+    const good = session('a')
+    step(good, T0, 10, 30)
+    const copy = (): Record<string, unknown> => JSON.parse(JSON.stringify(good.rec))
+    expect(asRec(copy())).not.toBeNull()
+    // written by 0.2.0: no account
+    const old = copy()
+    delete old.account
+    expect(asRec(old)?.account).toBeNull()
+
+    const broken: unknown[] = [
+      { v: 1, sid: 'x', bars: { all: {}, fable: {} } },
+      { ...copy(), bars: { all: { ...good.rec.bars.all, obs: undefined }, fable: good.rec.bars.fable } },
+      { ...copy(), bars: { all: { ...good.rec.bars.all, segs: [[30, 'ten', T0]] }, fable: good.rec.bars.fable } },
+      { ...copy(), bars: { all: good.rec.bars.all, fable: { ...good.rec.bars.fable, usd: null } } },
+      { ...copy(), updatedAt: 'yesterday' },
+      { ...copy(), resetsAt: '2026-12-06' },
+      { ...copy(), quota: { unit: 'pct' } },
+      { ...copy(), reserve: { granted: 3 } },
+      { ...copy(), extra: null },
+      null,
+      'text',
+    ]
+    for (const b of broken) expect(asRec(b)).toBeNull()
   })
 })
 
@@ -208,6 +302,41 @@ describe('counting', () => {
     })
     expect(counted.usd).toBe(0.5)
     expect(a.rec.lastCost).toBe(3)
+  })
+
+  test('a Fable window that resets at another time leaves the week and the all-models bar alone', () => {
+    const a = session('a')
+    step(a, T0, 5, 30)
+    step(a, T0 + MIN, 5, 31)
+    const week = a.rec.week
+    // the Fable window resets three hours after the all-models one
+    observeFable(a.rec, 12, '2026-12-07T00:00:00.000Z', T0 + 2 * MIN)
+    expect(a.rec.week).toBe(week)
+    expect(a.rec.bars.all.obs).toHaveLength(2)
+    expect(a.rec.bars.all.usd).toBe(10)
+    expect(a.rec.bars.fable.cur).toBe(12)
+    // the next all-models reading still counts
+    step(a, T0 + 3 * MIN, 5, 32)
+    expect(a.rec.bars.all.obs).toHaveLength(3)
+    expect(figures([a.rec], T0 + 4 * MIN).bars.all.value).toBe(32)
+  })
+
+  test('a Fable card after the week has ended moves the record to the new week', () => {
+    const a = session('a')
+    step(a, T0, 5, 80)
+    observeFable(a.rec, 1, NEXT_RESET, Date.parse(RESET) + MIN)
+    expect(a.rec.week).toBe(weekOf(NEXT_RESET)?.id ?? 'x')
+    expect(a.rec.bars.fable.cur).toBe(1)
+    expect(a.rec.bars.all.usd).toBe(0)
+  })
+
+  test('a week first named by a Fable card gives way to the all-models one', () => {
+    const a = session('a')
+    observeFable(a.rec, 12, '2026-12-07T00:00:00.000Z', T0) // later than RESET
+    step(a, T0 + MIN, 5, 30)
+    expect(a.rec.week).toBe(weekOf(RESET)?.id ?? 'x')
+    expect(a.rec.bars.all.cur).toBe(30)
+    expect(a.rec.bars.fable.cur).toBe(12)
   })
 
   test('a Fable reading goes on the Fable bar, and its moves are shared like the other', () => {
@@ -260,6 +389,20 @@ describe('decisions', () => {
     const stale = view(rec(), figs(1, 90), DEFAULTS, T0 + 31 * MIN)
     expect(stale.week?.stale).toBe(true)
     expect(stale.over).toBe(false)
+  })
+
+  test('a stale Fable reading above a fresh all-models one past the cap does not lift the cap', () => {
+    // all models read 91 a minute ago; Fable read 95 when a plan card was last read, 40 minutes ago
+    const f = figs(1, 91, T0)
+    f.bars.fable = { ...f.bars.all, value: 95, week: 95, seenAt: T0 - 39 * MIN }
+    const s = f.sessions.a
+    if (s) s.usd.fable = 2 // the session used Fable
+    const v = view(rec(), f, DEFAULTS, T0 + MIN)
+    expect(v.week?.bar).toBe('all')
+    expect(v.week?.full).toBe(true)
+    expect(v.over).toBe(true)
+    // both stale: not stopped
+    expect(view(rec(), f, DEFAULTS, T0 + 31 * MIN).over).toBe(false)
   })
 
   test('a session with no plan reading cannot be measured in points and is not stopped', () => {

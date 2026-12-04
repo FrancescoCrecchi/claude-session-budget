@@ -91,3 +91,16 @@ test('/budget status fills the pane with the ranking', async ($, on) => {
     await ui.unmount()
   }
 })
+
+test('the pane follows the figures after /budget status opened it', async ($, on) => {
+  const store: Record<string, unknown> = { [`s:${SID}`]: overQuota(3) }
+  const w = world(on, store)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as never)
+  expect((await ui.find({ type: 'Text', text: /work/ }))?.text).toContain('3% of 10%')
+  store.default = { v: 1, pct: 5, at: 0 } // another session sets the default
+  await w.clock.advance(60_000)
+  expect((await ui.find({ type: 'Text', text: /work/ }))?.text).toContain('3% of 5%')
+  await ui.unmount()
+})

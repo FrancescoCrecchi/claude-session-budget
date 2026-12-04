@@ -139,6 +139,13 @@ shared out after the fact. Specifically:
   it only when something asks the app for it. The advisor's share of a request is
   an estimate.
 - **Only this computer.** Sessions on another machine are "elsewhere".
+- **Two accounts on one computer.** Sessions of two Claude accounts share the
+  store. Each session counts the week of its own readings, so their figures mix
+  only if both weeks reset within the same 10 minutes. Where Claude Code names
+  the account to the mod, another account's sessions are left out entirely;
+  2.1.334 names it only to a mod that managed settings enable. A new session
+  shows no week until its first response, and the week cap lets that first
+  request through.
 - **A stale week does not block.** If the newest reading is over 30 minutes old,
   one request goes through to refresh it.
 - **Not tamper-proof.** The records are a JSON file under `~/.claude/plugins/store/`.

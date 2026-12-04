@@ -137,6 +137,19 @@ describe('/budget status', () => {
   })
 })
 
+test('a stale reading says when it is read again: the next request, or the next plan card for Fable', () => {
+  const rec = newRec('a', '/work', T0)
+  const late = T0 + 40 * 60_000
+  const all = view(rec, figs(1, 92), DEFAULTS, late)
+  expect(t.weekLine(all, true)).toContain('over half an hour ago: the next request reads it again.')
+  const f = figs(1, 40)
+  f.bars.fable = { ...f.bars.all, value: 92, week: 92 }
+  const mine = f.sessions.a
+  if (mine) mine.usd.fable = 2 // the session used Fable
+  const fable = view(rec, f, DEFAULTS, late)
+  expect(t.weekLine(fable, true)).toContain('92% on the Fable bar over half an hour ago: the Fable bar is read again with the next plan card.')
+})
+
 describe('labels', () => {
   test('tags go, a shell command keeps its command, a block cut short goes to the end', () => {
     expect(t.cleanHead('<bash-input>claude plugin uninstall x</bash-input>')).toBe('! claude plugin uninstall x')

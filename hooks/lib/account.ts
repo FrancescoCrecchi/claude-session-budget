@@ -36,6 +36,11 @@ export function account(rec: Rec, s: Step): { usd: number; fable: number } {
   let current = false // the reading belongs to the record's week
   if (s.reading) {
     const week = weekOf(s.reading.resetsAt)
+    if (week && rec.week !== week.id && week.at > s.now && fableOnly(rec)) {
+      // a week named by a Fable card alone: the all-models window names it, and what was read of Fable stays
+      rec.week = week.id
+      rec.resetsAt = week.at
+    }
     if (week) current = rollWeek(rec, week) || rec.week === week.id
   } else if (!s.plan && (rec.week === null || (rec.week.startsWith('local:') && rec.resetsAt !== null && s.now >= rec.resetsAt))) {
     // no plan reading (an API key): dollar quotas count over seven-day periods of the session's own
@@ -61,11 +66,26 @@ export function account(rec: Rec, s: Step): { usd: number; fable: number } {
   return { usd, fable }
 }
 
-/** A reading of the Fable bar (and the all-models one, which is not used: the sources are never mixed). */
+/** The record's week came from a Fable card: a plan week, and no all-models reading in it. */
+function fableOnly(rec: Rec): boolean {
+  return rec.week !== null && !rec.week.startsWith('local:') && rec.bars.all.seenAt === 0
+}
+
+/**
+ * A reading of the Fable bar (and the all-models one, which is not used: the
+ * sources are never mixed). Only the all-models window moves the record to
+ * another week: the Fable one can reset at another time, and moving to it
+ * would empty the record mid-week and refuse every later all-models reading.
+ */
 export function observeFable(rec: Rec, value: number, resetsAt: string, now: number): void {
   const week = weekOf(resetsAt)
   if (!week) return
-  if (rec.week !== week.id && !rollWeek(rec, week)) return
+  if (rec.week === null || rec.week.startsWith('local:') || (rec.resetsAt !== null && rec.resetsAt <= now)) {
+    // no all-models reading this week yet: the Fable window names the week until one comes
+    rollWeek(rec, week)
+  } else if (rec.week !== week.id && week.at <= now) {
+    return // a Fable window that has ended
+  }
   observe(rec, 'fable', value, now, now)
   rec.updatedAt = now
 }

@@ -16,7 +16,7 @@ import { figures, type Figures } from './lib/points'
 import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
 import { asDefault, DEFAULT_KEY, DEFAULTS, view, withDefault, type Config, type View } from './lib/quota'
-import { asRec, newRec, type Rec } from './lib/record'
+import { asRec, isBrokenRec, newRec, switchAccount, type Rec } from './lib/record'
 import * as t from './lib/text'
 import { parseUsage } from './lib/usage'
 
@@ -34,7 +34,8 @@ const PERSON = new Set(['composer', 'sdk', 'bridge'])
 const STORE_FILE = `plugins/store/${NAME}`
 const PANE = 'budget'
 
-// What the row and the pane draw: written after each count, read while drawing.
+// What the row and the pane draw: written after each count and refresh (the pane once
+// `/budget status` has filled it), read while drawing.
 const rowAtom = atom({ plugin: 'session-budget', key: 'row' } as const, null as BudgetRow | null, { shape: 'row-1' })
 const paneAtom = atom({ plugin: 'session-budget', key: 'pane' } as const, null as BudgetPane | null, { shape: 'pane-1' })
 
@@ -50,6 +51,8 @@ let others: Rec[] = []
 let figs: Figures | null = null
 let othersAt = 0
 let current: View | null = null
+/** Whether the last view told (logged, and shown unless the caller said it) was over. */
+let blockTold = false
 let advisorFable = false
 let writing: Promise<unknown> = Promise.resolve()
 let prunedAt = 0
@@ -59,6 +62,11 @@ let logLines: string[] = []
 let logging = false
 let logAgain = false
 let painted = ''
+/** The pane follows each count and refresh once `/budget status` has filled it. */
+let paneShown = false
+let panePainted = ''
+/** The last error a refresh met, logged once; while refreshes fail, nothing is stopped. */
+let refreshError = ''
 
 /** The settings as they stand now: block_pct, or the default set with `/budget default`. */
 function eff(): Config {
@@ -108,6 +116,21 @@ async function notice($: EngineInterface, text: string) {
   }
 }
 
+/**
+ * The signed-in account's id, or null: withheld from the mod (the privacy
+ * mods), none to name (an API key, a gateway), or no such call (an older engine).
+ */
+async function accountOf($: EngineInterface): Promise<{ id: string | null; note: string }> {
+  try {
+    const r = await $.session.identity()
+    // the engine's reason, kept to one short line: refused to a plugin's tier, or unreadable
+    if (r.deny !== undefined) return { id: null, note: `withheld: ${t.cut(String(r.deny).replace(/\s+/g, ' '), 200)}` }
+    return typeof r.accountId === 'string' && r.accountId !== '' ? { id: r.accountId, note: 'named' } : { id: null, note: 'not named' }
+  } catch {
+    return { id: null, note: 'unavailable' }
+  }
+}
+
 function save($: EngineInterface) {
   if (!rec || !sid) return
   const snapshot: unknown = JSON.parse(JSON.stringify(rec))
@@ -134,10 +157,17 @@ async function load($: EngineInterface, cwd: string) {
   rec = asRec(await $.store.get(KEY + sid)) ?? newRec(sid, cwd, now)
   // a label kept by an earlier version may hold tags; left empty, the next typed message sets it
   rec.head = t.cleanHead(rec.head)
+  // the account the figures belong to; never logged, only whether the engine names it
+  const account = await accountOf($)
+  const switched = switchAccount(rec, account.id)
   // count what the session spends from now on; keep counting across a reload in the same week
-  const cost = (await $.session.usage()).cost?.usd
-  if (cost !== undefined && (rec.lastCost === null || cost < rec.lastCost || rec.resetsAt === null || rec.resetsAt <= now)) {
-    rec.lastCost = cost
+  try {
+    const cost = (await $.session.usage()).cost?.usd
+    if (cost !== undefined && (rec.lastCost === null || cost < rec.lastCost || rec.resetsAt === null || rec.resetsAt <= now)) {
+      rec.lastCost = cost
+    }
+  } catch {
+    // the first count takes no more than its request (account.ts)
   }
   try {
     const model = await $.settings.read({ key: 'advisorModel' })
@@ -145,11 +175,16 @@ async function load($: EngineInterface, cwd: string) {
   } catch {
     advisorFable = false
   }
-  if (dataDir && (await $.fs.exists(logPath()))) {
-    const old = await $.fs.read(logPath())
-    if (typeof old === 'string') logLines = old.split('\n').filter(l => l !== '')
+  try {
+    if (dataDir && (await $.fs.exists(logPath()))) {
+      const old = await $.fs.read(logPath())
+      if (typeof old === 'string') logLines = old.split('\n').filter(l => l !== '')
+    }
+  } catch {
+    // a log that cannot be read is started over
   }
   save($)
+  await logLine($, 'account', switched ? 'changed: the week starts over' : account.note)
 }
 
 /**
@@ -157,8 +192,23 @@ async function load($: EngineInterface, cwd: string) {
  * from the store at most every few seconds (and by the 60 s timer); this
  * session's own record always counts as it is now.
  */
-async function refresh($: EngineInterface, force = false): Promise<View | null> {
+async function refresh($: EngineInterface, force = false, quiet = false): Promise<View | null> {
   if (!rec) return null
+  try {
+    return await decide($, rec, force, quiet)
+  } catch (err) {
+    // fail open: the gates read `current`, so a refresh that keeps failing must not leave it over
+    current = null
+    const msg = String(err)
+    if (msg !== refreshError) {
+      refreshError = msg
+      await logLine($, 'error', `refresh ${msg}`)
+    }
+    return null
+  }
+}
+
+async function decide($: EngineInterface, rec: Rec, force: boolean, quiet: boolean): Promise<View> {
   const now = await $.clock.now()
   let changed = false
   if (force || now - othersAt >= OTHERS_TTL_MS) {
@@ -166,8 +216,13 @@ async function refresh($: EngineInterface, force = false): Promise<View | null> 
     const list: Rec[] = []
     for (const key of await $.store.keys()) {
       if (!key.startsWith(KEY) || key === KEY + sid) continue
-      const other = asRec(await $.store.get(key))
-      if (!other) continue
+      const value: unknown = await $.store.get(key)
+      const other = asRec(value)
+      if (!other) {
+        // a record of this version that cannot be read is skipped, and removed at the hourly prune
+        if (prune && isBrokenRec(value)) writing = writing.then(() => $.store.delete(key)).catch(() => undefined)
+        continue
+      }
       if (prune && now - other.updatedAt > IDLE_MS) {
         writing = writing.then(() => $.store.delete(key)).catch(() => undefined)
         continue
@@ -175,7 +230,9 @@ async function refresh($: EngineInterface, force = false): Promise<View | null> 
       list.push(other)
     }
     if (prune) prunedAt = now
-    others = list
+    // another account's sessions share the store, not the bar
+    const mine = rec.account
+    others = mine === null ? list : list.filter(r => r.account === null || r.account === mine)
     othersAt = now
     const pct = asDefault(await $.store.get(DEFAULT_KEY))
     if (pct !== defaultPct) {
@@ -183,18 +240,44 @@ async function refresh($: EngineInterface, force = false): Promise<View | null> 
       changed = true
     }
   }
-  figs = figures([...others, rec], now)
-  current = view(rec, figs, eff(), now)
+  figs = figures([...others, rec], now, { sid: rec.sid, account: rec.account })
+  const v = view(rec, figs, eff(), now)
+  refreshError = ''
+  await setCurrent($, v, { said: quiet })
   // a higher default: the warnings come again at its own levels
-  if (changed && rec.quota === null && current.level < rec.warned) {
-    rec.warned = current.level
+  if (changed && rec.quota === null && v.level < rec.warned) {
+    rec.warned = v.level
     save($)
   }
-  return current
+  return v
 }
 
-/** After a count: the bar's moves for the log, warnings once per level, blocks and their end. */
-async function settle($: EngineInterface, before: View | null) {
+/**
+ * The one place `current` changes, whoever computed the view: a count, the
+ * 60 s timer, a command, a plan card. A block's start is logged here, and told
+ * unless the caller's own reply says it (`said`); its end is logged, and ends
+ * the stop a later `/budget` would otherwise send a resume note for.
+ */
+async function setCurrent($: EngineInterface, v: View, how: { said?: boolean; by?: string } = {}) {
+  current = v
+  if (!rec || v.over === blockTold) return
+  blockTold = v.over
+  const unit = v.unit === 'pct' ? 'pct' : 'usd'
+  const used = `${t.num(v.used)}/${t.num(v.limit)}${unit}`
+  if (v.over) {
+    await logLine($, mode === 'enforce' ? 'block' : 'would-block', v.ownOver ? used : `week ${t.num(v.week?.used ?? 0)}%`)
+    if (!how.said) await notice($, t.blockedText(v, rec.extra, mode !== 'enforce'))
+    return
+  }
+  if (rec.stopped) {
+    rec.stopped = false
+    save($)
+  }
+  await logLine($, 'unblock', how.by ?? used)
+}
+
+/** After a count: the bar's moves for the log, and warnings once per level (blocks: `setCurrent`). */
+async function settle($: EngineInterface) {
   const v = await refresh($)
   if (!v || !rec || !figs) return
   const all = figs.bars.all
@@ -224,14 +307,6 @@ async function settle($: EngineInterface, before: View | null) {
     await logLine($, 'week-warn', `${t.num(v.week.used)}%`)
     await notice($, t.weekWarningText(v, mode !== 'enforce'))
   }
-  const was = before?.over ?? false
-  if (v.over && !was) {
-    const why = v.ownOver ? `${t.num(v.used)}/${t.num(v.limit)}${unit}` : `week ${t.num(v.week?.used ?? 0)}%`
-    await logLine($, mode === 'enforce' ? 'block' : 'would-block', why)
-    await notice($, t.blockedText(v, rec.extra, mode !== 'enforce'))
-  } else if (!v.over && was) {
-    await logLine($, 'unblock', `${t.num(v.used)}/${t.num(v.limit)}${unit}`)
-  }
   await paint($)
 }
 
@@ -245,7 +320,8 @@ type StepSeen = {
 /** Counts one model request: the session's cost since the last count, at the bar it last read. */
 async function count($: EngineInterface, s: StepSeen | null) {
   if (!rec) return
-  const before = current
+  // read at each count: the engine may name the account only once the server has answered
+  if (switchAccount(rec, (await accountOf($)).id)) await logLine($, 'account', 'changed: the week starts over')
   const usage = await $.session.usage()
   const now = await $.clock.now()
   const week = usage.rateLimits.find(r => r.kind === 'seven_day')
@@ -262,7 +338,7 @@ async function count($: EngineInterface, s: StepSeen | null) {
     fableValue: figs?.bars.fable.value ?? null,
   })
   save($)
-  await settle($, before)
+  await settle($)
 }
 
 /** A plan card the model read (or, alone, the mod): the Fable bar's only source. */
@@ -299,14 +375,21 @@ function statusReply(p: BudgetPane, v: View, extra: number): string {
   return [t.statusText(v, extra, mode !== 'enforce'), t.rankTable(p.ranks), p.foot].join('\n\n')
 }
 
-/** Redraws the row when what it says changed. */
+/** Redraws the row, and the pane once shown, when what they say changed. */
 async function paint($: EngineInterface) {
-  if (!current) return
-  const row: BudgetRow = { text: t.row(current, mode !== 'enforce'), isOver: current.over }
+  // no view (the budgets could not be read): no row, rather than one that says stopped
+  const row: BudgetRow | null = current ? { text: t.row(current, mode !== 'enforce'), isOver: current.over } : null
   const key = JSON.stringify(row)
-  if (key === painted) return
-  painted = key
-  await update($, rowAtom, () => row)
+  if (key !== painted) {
+    painted = key
+    await update($, rowAtom, () => row)
+  }
+  const pane = paneShown ? paneData() : null
+  if (!pane) return
+  const paneKey = JSON.stringify(pane)
+  if (paneKey === panePainted) return
+  panePainted = paneKey
+  await update($, paneAtom, () => pane)
 }
 
 export const register: Register = (on, options) => {
@@ -329,16 +412,28 @@ export const register: Register = (on, options) => {
         description: "This session's share of the plan's weekly limit",
         argumentHint: '[status | 25% | +5% | reset | default 5% | help]',
       })
+    } catch {
+      // the command is a way in, not what counts
+    }
+    try {
       await load($, e.cwd)
-      await refresh($, true)
-      await settle($, null) // a session already over its quota hears it now
+    } catch {
+      // fail open: a mod that cannot load its record counts nothing and stops nothing
+    }
+    if (!rec) return out
+    try {
+      await settle($) // a session already over its quota hears it now
+    } catch {
+      // ignore: the timer decides again
+    }
+    try {
       $.clock.every(REFRESH_EVERY_MS, () => {
         void refresh($, true)
           .then(() => paint($))
           .catch(() => undefined)
       })
     } catch {
-      // fail open: a mod that cannot load its record counts nothing and stops nothing
+      // ignore
     }
     return out
   })
@@ -404,7 +499,7 @@ export const register: Register = (on, options) => {
       }
       // a command (/budget among them) always goes through; deliveries stop at their first request
       if (mode === 'enforce' && person) {
-        const v = await refresh($, true)
+        const v = await refresh($, true, true)
         if (v?.over && rec) {
           rec.stopped = true
           save($)
@@ -443,15 +538,23 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'budget' }, async ($, e) => {
     try {
-      const before = await refresh($, true)
-      if (!rec || !before || !figs) return { text: `${NAME} has not loaded in this session.` }
       const cmd = parseArgs(e.args)
+      // quiet where the reply says where the session stands; help, the default and a refusal do not
+      const shows =
+        cmd.kind === 'status' || (PERSON.has(e.origin.kind) && cmd.kind !== 'help' && !(cmd.kind === 'default' && cmd.value === 'show'))
+      const before = await refresh($, true, shows)
+      if (!rec) return { text: `${NAME} has not loaded in this session.` }
+      if (!before || !figs) {
+        return { text: `${NAME} could not read the session budgets (${refreshError || 'no figures'}); nothing is stopped meanwhile.` }
+      }
       const dry = mode !== 'enforce'
       if (cmd.kind === 'help') return { text: HELP }
       if (cmd.kind === 'status') {
         const pane = paneData()
         if (!pane) return { text: t.statusText(before, rec.extra, dry) }
         await update($, paneAtom, () => pane)
+        paneShown = true
+        panePainted = JSON.stringify(pane)
         // a plain -p run has no surface to open a pane on
         const surfaces = await $.session.surfaces().catch(() => [])
         if (surfaces.length > 0) void $.ui.open({ id: PANE, title: 'Session budget' }).catch(() => undefined)
@@ -480,24 +583,25 @@ export const register: Register = (on, options) => {
               `with the first warning at ${t.fmt(d.warnPct, 'pct')}. Open sessions pick it up within a minute.`
         if (rec.quota) lead += ` This session keeps its own quota, ${t.fmt(rec.quota.value, rec.quota.unit)}.`
       } else {
-        lead = apply(cmd, rec, before, figs, { usdQuotas: !before.measured })
+        // a session on a plan is measured in points, even before its first reading of the week
+        const plan = await $.session
+          .usage()
+          .then(u => u.rateLimits.some(r => r.kind === 'seven_day'))
+          .catch(() => false)
+        lead = apply(cmd, rec, before, figs, { usdQuotas: !before.measured && !plan })
       }
       const after = view(rec, figs, eff(), await $.clock.now())
-      current = after
+      const wasStopped = rec.stopped
       rec.warned = after.level
       save($)
       await logLine($, 'command', `'/budget ${e.args.trim()}' -> ${t.fmt(after.limit, after.unit)}`)
-      if (before.over && !after.over) {
-        await logLine($, 'unblock', 'command')
-        if (mode === 'enforce' && rec.stopped) {
-          rec.stopped = false
-          save($)
-          const note = t.resumeNote(after, `/budget ${e.args.trim()}`)
-          // the host refuses a submit from a command's own hook: a timer sends it once the command is done
-          $.clock.after(200, () => {
-            void $.prompt.submit({ text: note }).catch(() => undefined)
-          })
-        }
+      await setCurrent($, after, { said: true, by: 'command' })
+      if (before.over && !after.over && mode === 'enforce' && wasStopped) {
+        const note = t.resumeNote(after, `/budget ${e.args.trim()}`)
+        // the host refuses a submit from a command's own hook: a timer sends it once the command is done
+        $.clock.after(200, () => {
+          void $.prompt.submit({ text: note }).catch(() => undefined)
+        })
       }
       await paint($)
       return { text: t.statusText(after, rec.extra, dry, t.MD, lead) }

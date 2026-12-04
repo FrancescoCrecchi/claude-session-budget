@@ -137,7 +137,10 @@ export function weekLine(v: View, dry: boolean, s: Style = MD): string {
   const bar = w.bar === 'fable' ? ' on the Fable bar' : ''
   const resets = w.resetsAt === null ? '' : ` · resets${resetIn(v)}`
   if (w.reached && !w.full) {
-    if (w.stale) return `${label} it read ${num(w.used)}%${bar} over half an hour ago: the next request reads it again.`
+    if (w.stale) {
+      const again = w.bar === 'fable' ? 'the Fable bar is read again with the next plan card' : 'the next request reads it again'
+      return `${label} it read ${num(w.used)}%${bar} over half an hour ago: ${again}.`
+    }
     return (
       `${label} used up (${num(w.used)}% of the ${num(w.ceiling)}% all sessions share${bar}): ` +
       `this session goes on with ${points(w.spare)} from the reserve${resets}`

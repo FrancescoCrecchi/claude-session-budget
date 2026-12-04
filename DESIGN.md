@@ -80,6 +80,18 @@ spending goes to them, even if part of it came from claude.ai at the same time.
   (`rateLimits` says `21:00:00.000`, `get_usage` `20:59:59.685`). Once the clock
   passes `resetsAt`, that week's segments and grants are void without waiting for
   a reading: a blocked session must not wait for one nobody can make.
+- **Account.** Two Claude accounts can share one `~/.claude`, and so the store,
+  each with its own bar and week. A session counts the week of its own
+  readings; one with no reading yet this week counts none, rather than the
+  newest record's, which may be the other account's. Where the engine names the
+  signed-in account (`$.session.identity()`), each record carries it, records
+  of another account are left out, and a record whose account changes starts
+  over, week included. A record without one (0.2.0 and earlier, or the id
+  withheld) counts if its week is the session's. Claude Code 2.1.334 names the
+  account only to a mod that managed settings enable; the log's `account` line
+  at start says `named`, `withheld: <the engine's reason>`, `not named` or
+  `unavailable`, never the id. The cost: before its first reading a new session
+  counts no week, so it shows none and the week cap lets its first request by.
 - **Restart.** A value below the week's highest from **the same source**,
   followed by a second reading from that source that is also below it. One stale
   reading must not zero everyone. The two sources (`rateLimits` and `get_usage`)
@@ -93,6 +105,9 @@ spending goes to them, even if part of it came from claude.ai at the same time.
 ## Fable
 
 - The only source is the desktop app's `get_usage` tool, the plan card.
+- A Fable reading never moves a record to another week: the Fable window can
+  reset at another time than the all-models one. It names the week only while
+  the record has no all-models reading this week, and the first one renames it.
 - In 0.1 the mod never calls it. It reads the results of the calls Claude makes
   anyway (a `tool.call` hook on that tool), so its Fable points are partial.
   A settings hook on that tool's PostToolUse also sees every call a mod makes,
@@ -105,7 +120,7 @@ spending goes to them, even if part of it came from claude.ai at the same time.
 
 `$.store` has no versioned writes, so each session writes only its own key:
 `s:<session id>` → `{ v, week, resetsAt, updatedAt, cwd, head, lastCost, bars: { all, fable },
-quota, extra, reserve, warned, weekWarned, stopped }`, each bar
+quota, extra, reserve, warned, weekWarned, stopped, account }`, each bar
 `{ cur, seenAt, segs: [[value, usd, since]], obs: [[sent, done, value]] }`.
 
 - `head` is the start of the first prompt, shown in the ranking.
@@ -113,6 +128,11 @@ quota, extra, reserve, warned, weekWarned, stopped }`, each bar
   every record, as each session does every 5 seconds at most: 9 ms for 50
   records of 3 KB, 28 ms for 50 of 20 KB (headless, measured).
 - Records idle for more than 8 days are deleted by any session.
+- Each record read is checked down to each reading. One this version wrote that
+  fails the check is skipped, and deleted at the hourly prune; one with another
+  `v` is skipped and kept. So a change to the record that this check would
+  refuse (a field's type, a reading's shape) needs a new `v`, or sessions still
+  on the older version delete the newer ones' records. Adding a field does not.
 - *(added in 0.2.0)* One key outside `s:`, `default` → `{ v, pct, at }`: the
   default quota `/budget default` sets. Any session writes it, at the person's
   command, and the last write wins; every session reads it at its refresh
@@ -128,8 +148,8 @@ quota, extra, reserve, warned, weekWarned, stopped }`, each bar
   points left.
 - **Computed every time, never stored.** A block lasts only as long as the
   figures behind it.
-- **A stale week does not hold.** If the newest reading is over 30 minutes old,
-  the week cap lets one request through. That request brings a fresh reading, so
+- **A stale week does not hold.** If no bar past the ceiling has a reading
+  under 30 minutes old, the week cap lets one request through. That request brings a fresh reading, so
   a full week blocks again and a restarted plan frees everyone.
 
 ## Blocking (enforce mode)
@@ -148,7 +168,12 @@ quota, extra, reserve, warned, weekWarned, stopped }`, each bar
   best effort.
 - **Fail-open**: every hook decides inside a `try` and, on any error, passes the
   event on unchanged. `turn.step` decides before `next` and does nothing that can
-  fail after it.
+  fail after it. The gates read the last view, so a refresh that fails leaves
+  none: nothing is stopped, and the row is taken away, until one succeeds.
+- **Told once.** Every view goes through one setter, whoever computed it (a
+  count, the 60-second refresh, a command, a plan card). A block's start is
+  logged there and shown as a notice, unless a command's reply or a refused
+  prompt says it; its end is logged, and clears `stopped`.
 
 Checked live in 0.1.0: an abort in the middle of a turn (after tool results); a
 running subagent's tool calls denied and its next step answered without the
