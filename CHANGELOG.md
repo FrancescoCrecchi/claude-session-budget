@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.2 (2026-12-04)
+
+### Added
+
+- Each record keeps the desktop app's id of its session and, for a session
+  another one started, the id of that session, read from the first message the
+  app sends it. Nothing shows them yet: they are for grouping a session with the
+  ones it started. The log says once where a parent was found.
+
 ## 0.2.1 (2026-12-04)
 
 ### Fixed

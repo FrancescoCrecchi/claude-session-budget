@@ -120,10 +120,21 @@ spending goes to them, even if part of it came from claude.ai at the same time.
 
 `$.store` has no versioned writes, so each session writes only its own key:
 `s:<session id>` → `{ v, week, resetsAt, updatedAt, cwd, head, lastCost, bars: { all, fable },
-quota, extra, reserve, warned, weekWarned, stopped, account }`, each bar
+quota, extra, reserve, warned, weekWarned, stopped, account, host, parent }`, each bar
 `{ cur, seenAt, segs: [[value, usd, since]], obs: [[sent, done, value]] }`.
 
 - `head` is the start of the first prompt, shown in the ranking.
+- *(added in 0.2.2)* `host` is the desktop app's id of the session (`local_…`, from
+  `CLAUDE_CODE_HOST_SESSION_ID`); `parent` is the app's id of the session that
+  started it. The parent is in no API: the app writes it as the last line of a
+  side session's first message ("Shared notes folder for this group of sessions
+  … side-session-notes/local_<id>"), and the mod reads it there, from the first
+  message it sees, sent as a person. That is the app's wording, not a contract:
+  if it changes, no parent is found. Checked against the app's own list of who
+  started whom; outside the app both are null. Nothing reads them yet: they are
+  the ground for grouping a session with the ones it started. One session can
+  hold several records (a `/clear` starts a new session id), so grouping goes by
+  `host`, not by key.
 - About 3 KB per session-week. The 820 KB test had no measurable cost. Reading
   every record, as each session does every 5 seconds at most: 9 ms for 50
   records of 3 KB, 28 ms for 50 of 20 KB (headless, measured).

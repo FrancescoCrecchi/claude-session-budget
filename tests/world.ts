@@ -87,6 +87,8 @@ export type WorldOptions = {
   /** The plan's weekly bar as each response reports it; 40% of the week that resets at RESET by default. */
   reading?: () => { value: number; resetsAt: string }
   fail?: Fail
+  /** More of the process's environment, beside HOME. */
+  env?: Record<string, string>
 }
 
 export type World = { aborted: string[]; dropped: string[]; submitted: string[]; filled: string[]; logs: string[]; written: string[]; next: { steps: number } }
@@ -104,7 +106,7 @@ export function world(
   const w: World = { aborted: [], dropped: [], submitted: [], filled: [], logs: [], written: [], next: { steps: 0 } }
   const clock = mock.clock(on, { now: T0 })
   liveStore(on, store, fail)
-  mock.env(on, { HOME: '/home/someone' })
+  mock.env(on, { HOME: '/home/someone', ...opts.env })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'budget' } }))
   on('session.id', () => ({ value: SID }))

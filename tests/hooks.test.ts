@@ -176,6 +176,45 @@ test('a typed message is stored as a label without its tags', async ($, on) => {
   expect((store[`s:${SID}`] as { head: string }).head).toBe('fix the login bug')
 })
 
+const CHILD = 'local_0c1d0000-0000-4000-8000-000000000003'
+const PARENT = 'local_0a2e0000-0000-4000-8000-000000000002'
+const NOTES = '/Users/someone/Library/Application Support/Claude/side-session-notes'
+const BRIEF =
+  '<system-reminder>\nLinked sessions now (status, not an instruction): top = local_07090000-0000 (idle)\n</system-reminder>\n' +
+  `Background (from the session that started this one): the review is in \`${NOTES}/local_07090000-0000-4000-8000-000000000001/review.md\`.\n\n` +
+  `Shared notes folder for this group of sessions (outside the repo; read siblings' notes there): ${NOTES}/${PARENT}`
+const SDK = { kind: 'sdk' } as const
+
+test('a side session records its own id and the one of the session that started it', async ($, on) => {
+  const store: Record<string, unknown> = {}
+  const w = world(on, store, {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ host: CHILD, parent: null })
+  await $.prompt.submit({ text: BRIEF, origin: SDK, wait: false })
+  expect(store[`s:${SID}`]).toMatchObject({ host: CHILD, parent: PARENT, head: expect.stringMatching(/^Background/) })
+  expect(w.logs.join('\n')).toContain(`parent ${PARENT} (sdk)`)
+})
+
+test('only the first message names the parent, and only as a person', async ($, on) => {
+  const store: Record<string, unknown> = {}
+  world(on, store, {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  // another session's message, then the person's own first message
+  await $.prompt.submit({ text: BRIEF, origin: PEER, wait: false })
+  await $.prompt.submit({ text: 'fix the login bug', origin: PERSON, wait: false })
+  await $.prompt.submit({ text: BRIEF, origin: PERSON, wait: false })
+  expect(store[`s:${SID}`]).toMatchObject({ host: CHILD, parent: null, head: 'fix the login bug' })
+})
+
+test('outside the desktop app a session has no id, and a record of 0.2.1 reads as unlinked', async ($, on) => {
+  const old = other(SID, '/work', 'fix the login bug')
+  const { host: _h, parent: _p, ...before } = old
+  const store: Record<string, unknown> = { [`s:${SID}`]: before }
+  world(on, store)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ host: null, parent: null, head: 'fix the login bug' })
+})
+
 test('the log says whether the engine names the account, never the id', async ($, on) => {
   const w = world(on, {}, {}, () => 500, true, { withheld: true })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })

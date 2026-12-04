@@ -16,6 +16,7 @@ import { figures, type Figures } from './lib/points'
 import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
 import { asDefault, DEFAULT_KEY, DEFAULTS, view, withDefault, type Config, type View } from './lib/quota'
+import { asHostId, parentFrom } from './lib/lineage'
 import { asRec, isBrokenRec, newRec, switchAccount, type Rec } from './lib/record'
 import * as t from './lib/text'
 import { parseUsage } from './lib/usage'
@@ -160,6 +161,13 @@ async function load($: EngineInterface, cwd: string) {
   // the account the figures belong to; never logged, only whether the engine names it
   const account = await accountOf($)
   const switched = switchAccount(rec, account.id)
+  // the desktop app's id of this session; outside the app there is none (lineage.ts)
+  try {
+    const host = asHostId(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID'))
+    if (host) rec.host = host
+  } catch {
+    // ignore: the session is only not linked to the ones it starts
+  }
   // count what the session spends from now on; keep counting across a reload in the same week
   try {
     const cost = (await $.session.usage()).cost?.usd
@@ -491,6 +499,13 @@ export const register: Register = (on, options) => {
     try {
       const person = e.command === undefined && PERSON.has(e.origin.kind)
       if (rec && person && !rec.head) {
+        // the first message the mod sees: a side session's names the session that started it
+        const parent = rec.parent === null ? parentFrom(e.text) : null
+        if (parent && parent !== rec.host) {
+          rec.parent = parent
+          save($)
+          await logLine($, 'parent', `${parent} (${e.origin.kind})`)
+        }
         const head = t.cleanHead(e.text)
         if (head) {
           rec.head = head.slice(0, 80)

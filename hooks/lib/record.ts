@@ -1,6 +1,8 @@
 // One session's record in the store, under `s:<session id>`. Only that session
 // writes it; every session reads all of them (points.ts).
 
+import { asHostId } from './lineage'
+
 export type BarKey = 'all' | 'fable'
 export const BARS: readonly BarKey[] = ['all', 'fable']
 
@@ -50,6 +52,10 @@ export type Rec = {
    * null when it does not (records of 0.2.0 and earlier have none either).
    */
   account: string | null
+  /** The desktop app's id of this session (`local_…`), or null outside the app (lineage.ts). */
+  host: string | null
+  /** The app's id of the session that started this one, read from its first message, or null. */
+  parent: string | null
 }
 
 /** A drop this large (points) may be a restart of the plan; a smaller one is a late response. */
@@ -80,6 +86,8 @@ export function newRec(sid: string, cwd: string, now: number): Rec {
     weekWarned: false,
     stopped: false,
     account: null,
+    host: null,
+    parent: null,
   }
 }
 
@@ -125,6 +133,8 @@ export function asRec(value: unknown): Rec | null {
     weekWarned: r.weekWarned === true,
     stopped: r.stopped === true,
     account: typeof r.account === 'string' && r.account !== '' ? r.account : null,
+    host: asHostId(r.host),
+    parent: asHostId(r.parent),
   }
 }
 

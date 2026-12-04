@@ -3,6 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { account, observeFable, type Step } from '../hooks/lib/account'
 import { apply, parseArgs } from '../hooks/lib/command'
+import { asHostId, parentFrom } from '../hooks/lib/lineage'
 import { figures, type Figures } from '../hooks/lib/points'
 import { dataDirFor } from '../hooks/lib/paths'
 import { DEFAULTS, view } from '../hooks/lib/quota'
@@ -490,5 +491,28 @@ describe('dataDirFor', () => {
   test('a folder loaded in place: none', () => {
     expect(dataDirFor('/home/someone/src/claude-session-budget')).toBe('')
     expect(dataDirFor('')).toBe('')
+  })
+})
+
+describe('lineage', () => {
+  const NOTES = '/Users/someone/Library/Application Support/Claude/side-session-notes'
+  const line = (id: string) => `Shared notes folder for this group of sessions (outside the repo; read siblings' notes there): ${NOTES}/${id}`
+
+  test("the parent is the app's notes line, the last one, not a folder the brief names in its prose", () => {
+    const text = `Read \`${NOTES}/local_aaaa-1/review.md\` first.\n\n${line('local_bbbb-2')}`
+    expect(parentFrom(text)).toBe('local_bbbb-2')
+    expect(parentFrom(`${line('local_aaaa-1')}\n\nmore\n${line('local_bbbb-2')}\n`)).toBe('local_bbbb-2')
+  })
+
+  test('no app line, or one in other words, names no parent', () => {
+    expect(parentFrom(`see ${NOTES}/local_aaaa-1`)).toBeNull()
+    expect(parentFrom(`> ${line('local_aaaa-1')}`)).toBeNull()
+    expect(parentFrom(`${line('local_aaaa-1')}/notes.md`)).toBeNull()
+    expect(parentFrom('')).toBeNull()
+  })
+
+  test("only the app's ids are kept", () => {
+    expect(asHostId('local_0c1d0000-0000-4000-8000-000000000003')).toBe('local_0c1d0000-0000-4000-8000-000000000003')
+    for (const bad of [undefined, null, '', 'local_', 'cse_1234', 'local_a b', 'local_../x', 42]) expect(asHostId(bad)).toBeNull()
   })
 })
