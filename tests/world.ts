@@ -8,6 +8,8 @@ import { newRec, type Rec } from '../hooks/lib/record'
 export const SID = 'sid-aaaa-0001'
 export const RESET = '2026-12-06T21:00:00.000Z'
 export const T0 = Date.parse('2026-12-02T09:00:00Z')
+/** Where the session's transcript is, for its title: a test puts it in `files` to give the session one. */
+export const TRANSCRIPT = '/home/someone/.claude/projects/work/sid-aaaa-0001.jsonl'
 export const PERSON: PromptOrigin = { kind: 'composer' }
 export const PEER: PromptOrigin = { kind: 'peer' }
 
@@ -91,7 +93,17 @@ export type WorldOptions = {
   env?: Record<string, string>
 }
 
-export type World = { aborted: string[]; dropped: string[]; submitted: string[]; filled: string[]; logs: string[]; written: string[]; next: { steps: number } }
+export type World = {
+  aborted: string[]
+  dropped: string[]
+  submitted: string[]
+  filled: string[]
+  logs: string[]
+  written: string[]
+  /** The panes the plugin opened, by id. */
+  opened: string[]
+  next: { steps: number }
+}
 
 /** The engine beneath the plugin: a session at 30% of the week, a cost ledger, a store, a clock. */
 export function world(
@@ -103,7 +115,7 @@ export function world(
   opts: WorldOptions = {},
 ): World & { clock: ReturnType<typeof mock.clock> } {
   const fail = opts.fail ?? {}
-  const w: World = { aborted: [], dropped: [], submitted: [], filled: [], logs: [], written: [], next: { steps: 0 } }
+  const w: World = { aborted: [], dropped: [], submitted: [], filled: [], logs: [], written: [], opened: [], next: { steps: 0 } }
   const clock = mock.clock(on, { now: T0 })
   liveStore(on, store, fail)
   mock.env(on, { HOME: '/home/someone', ...opts.env })
@@ -133,8 +145,16 @@ export function world(
   on('fs.exists', (_, e) => ({ value: e.path in files }))
   on('fs.read', (_, e) => {
     if (fail.read) throw new Error('unreadable')
-    return { value: files[e.path] ?? '' }
+    const text = files[e.path] ?? ''
+    const from = e.offset ?? 0
+    return { value: e.length === undefined ? text.slice(from) : text.slice(from, from + e.length) }
   })
+  on('fs.stat', (_, e) => {
+    const text = files[e.path]
+    if (text === undefined) throw new Error(`no such file: ${e.path}`)
+    return { value: { kind: 'file', size: text.length, mtimeMs: T0, isLink: false } }
+  })
+  on('session.info', () => ({ value: { transcriptPath: TRANSCRIPT } }))
   on('fs.write', (_, e) => {
     w.written.push(e.path)
     if (e.path.endsWith('.log')) w.logs = e.text.split('\n').filter(l => l !== '')
@@ -153,7 +173,10 @@ export function world(
     return { text: e.text }
   })
   on('tool.call', () => ({ result: { stdout: 'ok' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.open', (_, e) => {
+    w.opened.push(e.id)
+    return { value: { isPlaced: true } }
+  })
   on('turn.step', async function* (_, e) {
     w.next.steps++
     yield { kind: 'text', index: 0, text: 'hi' }

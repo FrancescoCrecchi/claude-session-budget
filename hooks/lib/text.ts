@@ -200,6 +200,12 @@ export function restText(count: number, pts: number, usd: number, s: Style = MD)
   return `${which} on this computer: ${num(pts)}% of the week, ${fmt(usd, 'usd')}. To list every session: ${s.code('/budget status all')}.`
 }
 
+/** `/budget pane`: what the pane shows, once open. */
+export function paneText(all: boolean): string {
+  const what = all ? 'every session on this computer' : 'what `/budget status` shows'
+  return `The pane beside the chat shows ${what}, and follows the figures every minute.`
+}
+
 /** Where the bar's points went this week. */
 export function footText(all: { value: number | null; shared: number; elsewhere: number }): string {
   if (all.value === null) return 'No reading of the plan this week yet.'

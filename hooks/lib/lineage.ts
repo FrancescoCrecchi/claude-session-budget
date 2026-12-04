@@ -86,3 +86,32 @@ export function family<T extends Linked>(self: T, others: readonly T[], order: (
   visit(self.host, 1)
   return out
 }
+
+/** How much of the transcript's end a session reads for its title at most. */
+export const TITLE_TAIL = 256 * 1024
+
+/**
+ * The session's title as the desktop app's sidebar shows it, from a piece of
+ * its transcript: the last `custom-title` record in it, or null. The app
+ * writes that record again every so often, so the transcript's end holds one.
+ * The transcript's format is not a contract: if it changes, no title is found
+ * and the label stays the folder and the first message.
+ */
+export function titleFrom(text: string): string | null {
+  const lines = text.split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]
+    if (!line?.includes('"custom-title"')) continue
+    try {
+      const r: unknown = JSON.parse(line)
+      if (!r || typeof r !== 'object') continue
+      const { type, customTitle } = r as { type?: unknown; customTitle?: unknown }
+      if (type !== 'custom-title' || typeof customTitle !== 'string') continue
+      const title = customTitle.replace(/\s+/g, ' ').trim()
+      if (title) return title.slice(0, 200)
+    } catch {
+      // the piece's first line may start halfway
+    }
+  }
+  return null
+}

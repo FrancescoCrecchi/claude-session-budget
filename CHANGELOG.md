@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1 (2026-12-04)
+
+### Changed
+
+- In the desktop app, sessions are named by their title in the sidebar, read
+  from the end of each session's transcript (at start and every minute, at most
+  the last 256 KB). A session without one keeps its folder and first message.
+- `/budget status` no longer opens the pane: in the desktop app it opened a tab
+  each time. `/budget pane` (or `/budget pane all`) opens it.
+
 ## 0.3.0 (2026-12-04)
 
 ### Changed

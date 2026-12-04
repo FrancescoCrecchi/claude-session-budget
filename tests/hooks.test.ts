@@ -2,7 +2,7 @@
 // the hooks each test registers, standing for the engine.
 import { expect, mock, test } from 'claude-code/testing'
 
-import { inWeek, other, overQuota, PEER, PERSON, PRESENTATION, runStep, SID, T0, world } from './world'
+import { inWeek, other, overQuota, PEER, PERSON, PRESENTATION, runStep, SID, T0, TRANSCRIPT, world } from './world'
 import { weekOf } from '../hooks/lib/record'
 
 // made-up account ids; the other account's week resets at another time
@@ -443,5 +443,39 @@ test('a session that started none, once the store links some, shows itself and t
   expect(text).toContain('**This session** · work')
   expect(text).not.toContain('fix the login form')
   expect(text).toContain('The 5 other sessions on this computer: 3.6% of the week, $160.00.')
+})
+
+const titled = (title: string) => JSON.stringify({ type: 'custom-title', customTitle: title, sessionId: SID }) + '\n'
+
+test("sessions are named by the sidebar's title, read from their transcript", async ($, on) => {
+  const store = tree()
+  store['s:sid-kid-0001'] = { ...(store['s:sid-kid-0001'] as object), title: 'Fix the login form for good' }
+  const files = { [TRANSCRIPT]: '{"type":"user"}\n' + titled('Budget per session') + '{"type":"assistant"}\n' }
+  world(on, store, files, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ title: 'Budget per session' })
+  const text = (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  expect(text).toContain('| **This session** · Budget per session |')
+  expect(text).toContain('| ↳ Fix the login form for good |')
+  // one without a title keeps its folder and first message
+  expect(text).toContain('| ↳ api-server · write the tests |')
+})
+
+test('a session renamed in the sidebar is renamed here within a minute', async ($, on) => {
+  const store: Record<string, unknown> = {}
+  const files: Record<string, string> = { [TRANSCRIPT]: titled('First name') }
+  const w = world(on, store, files)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ title: 'First name' })
+  files[TRANSCRIPT] += '{"type":"user"}\n' + titled('Second name')
+  await w.clock.advance(60_000)
+  expect(store[`s:${SID}`]).toMatchObject({ title: 'Second name' })
+})
+
+test('without a transcript a session keeps its folder and first message', async ($, on) => {
+  const store: Record<string, unknown> = {}
+  world(on, store)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ title: null })
 })
 

@@ -56,6 +56,8 @@ export type Rec = {
   host: string | null
   /** The app's id of the session that started this one, read from its first message, or null. */
   parent: string | null
+  /** The session's title in the desktop app's sidebar, read from its transcript, or null. */
+  title: string | null
 }
 
 /** A drop this large (points) may be a restart of the plan; a smaller one is a late response. */
@@ -88,6 +90,7 @@ export function newRec(sid: string, cwd: string, now: number): Rec {
     account: null,
     host: null,
     parent: null,
+    title: null,
   }
 }
 
@@ -135,6 +138,7 @@ export function asRec(value: unknown): Rec | null {
     account: typeof r.account === 'string' && r.account !== '' ? r.account : null,
     host: asHostId(r.host),
     parent: asHostId(r.parent),
+    title: typeof r.title === 'string' && r.title.trim() !== '' ? r.title.trim().slice(0, 200) : null,
   }
 }
 

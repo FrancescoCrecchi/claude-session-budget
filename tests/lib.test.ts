@@ -3,7 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { account, observeFable, type Step } from '../hooks/lib/account'
 import { apply, parseArgs } from '../hooks/lib/command'
-import { asHostId, briefTask, family, parentFrom, withoutBrief } from '../hooks/lib/lineage'
+import { asHostId, briefTask, family, parentFrom, titleFrom, withoutBrief } from '../hooks/lib/lineage'
 import { figures, type Figures } from '../hooks/lib/points'
 import { dataDirFor } from '../hooks/lib/paths'
 import { DEFAULTS, view } from '../hooks/lib/quota'
@@ -560,6 +560,29 @@ describe('family', () => {
 
   test('outside the desktop app a session is alone', () => {
     expect(shape(family(n('me', null, null), [n('kid', 'local_k', null)], byPts))).toEqual(['0:me'])
+  })
+})
+
+describe('the title from the transcript', () => {
+  const rec = (o: object) => JSON.stringify(o)
+  test("the last custom-title record, as the sidebar shows it", () => {
+    const text = [
+      'ion":"half a line cut by the range"}',
+      rec({ type: 'custom-title', customTitle: 'Fix the login', sessionId: 'x' }),
+      rec({ type: 'user', message: { content: 'say "custom-title" here' } }),
+      rec({ type: 'custom-title', customTitle: '  Fix the login\n form ', sessionId: 'x' }),
+      rec({ type: 'assistant', message: { content: 'ok' } }),
+      '',
+    ].join('\n')
+    expect(titleFrom(text)).toBe('Fix the login form')
+  })
+
+  test('none, or one in another shape, gives none', () => {
+    expect(titleFrom('')).toBeNull()
+    expect(titleFrom(rec({ type: 'user', message: { content: '"custom-title"' } }))).toBeNull()
+    expect(titleFrom(rec({ type: 'custom-title', customTitle: '   ' }))).toBeNull()
+    expect(titleFrom(rec({ type: 'custom-title', title: 'renamed field' }))).toBeNull()
+    expect(titleFrom('{"type":"custom-title","customTitle":"cut')).toBeNull()
   })
 })
 

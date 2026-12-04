@@ -37,9 +37,13 @@ in dry run, and with ` · stopped` in enforce mode.
 > Since counting started this week, 13.3 points went to the sessions here and 2 to claude.ai or other devices.
 
 A session under its quota starts with **This session: 3.1% of its 10% quota.**
-instead. Each session is named by its folder and the start of its first
-message (for a session another one started in the desktop app, the start of
-its task). The command also opens a pane with the same figures beside the chat.
+instead. In the desktop app each session is named by its title in the sidebar,
+which the mod reads from the end of the session's transcript. A session without
+one (in the terminal, unless renamed) is named by its folder and the start of
+its first message, or of its task for a session another one started.
+
+`/budget pane` shows the same figures in a pane beside the chat, kept up to
+date every minute.
 
 In the desktop app, a session started from another one is linked to it. Once
 the mod has seen one such link, `/budget status` lists only this session and
@@ -95,8 +99,9 @@ in the plugin's settings once its figures look right to you.
 
 | Command | What it does |
 |---|---|
-| `/budget` or `/budget status` | This session's usage and quota, with the sessions it started in the desktop app, and a pane with the same figures |
+| `/budget` or `/budget status` | This session's usage and quota, with the sessions it started in the desktop app |
 | `/budget status all` | The same, ranking every session on this computer this week |
+| `/budget pane` | Opens a pane beside the chat with the same figures, updated every minute. `/budget pane all` ranks every session |
 | `/budget 25%` | Sets this session's quota to 25% of the week |
 | `/budget +5%` | Adds 5 points for this week. With the week full, it takes them from the reserve |
 | `/budget reset` | Back to the default quota |

@@ -16,7 +16,7 @@ import { figures, type Figures } from './lib/points'
 import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
 import { asDefault, DEFAULT_KEY, DEFAULTS, view, withDefault, type Config, type View } from './lib/quota'
-import { asHostId, briefTask, family, parentFrom, withoutBrief } from './lib/lineage'
+import { asHostId, briefTask, family, parentFrom, TITLE_TAIL, titleFrom, withoutBrief } from './lib/lineage'
 import { asRec, isBrokenRec, newRec, switchAccount, type Rec } from './lib/record'
 import * as t from './lib/text'
 import { parseUsage } from './lib/usage'
@@ -63,10 +63,13 @@ let logLines: string[] = []
 let logging = false
 let logAgain = false
 let painted = ''
-/** The pane follows each count and refresh once `/budget status` has filled it. */
+/** The pane follows each count and refresh once `/budget pane` has opened it. */
 let paneShown = false
-/** The pane was opened by `/budget status all`: it lists every session, not only this one's. */
+/** The pane lists every session (`/budget pane all`, or `/budget status all` while it is open), not only this one's. */
 let paneAll = false
+/** This session's transcript, where its title is read, and how much of it was read already. */
+let transcript: string | null = null
+let titleSeen = 0
 let panePainted = ''
 /** The last error a refresh met, logged once; while refreshes fail, nothing is stopped. */
 let refreshError = ''
@@ -193,8 +196,34 @@ async function load($: EngineInterface, cwd: string) {
   } catch {
     // a log that cannot be read is started over
   }
+  await readTitle($)
   save($)
   await logLine($, 'account', switched ? 'changed: the week starts over' : account.note)
+}
+
+/**
+ * The session's title in the desktop app's sidebar, from the end of its
+ * transcript: only what was added since the last read, and never more than
+ * TITLE_TAIL. A session without one keeps the folder and its first message.
+ */
+async function readTitle($: EngineInterface) {
+  if (!rec) return
+  try {
+    if (transcript === null) transcript = (await $.session.info()).transcriptPath || ''
+    if (!transcript) return
+    const { size } = await $.fs.stat(transcript)
+    if (size === titleSeen) return
+    const offset = Math.max(size < titleSeen ? 0 : titleSeen, size - TITLE_TAIL)
+    const text = await $.fs.read(transcript, { offset, length: size - offset })
+    titleSeen = size
+    const title = titleFrom(text)
+    if (title && title !== rec.title) {
+      rec.title = title
+      save($)
+    }
+  } catch {
+    // no title: the label stays the folder and the first message
+  }
 }
 
 /**
@@ -382,7 +411,8 @@ function paneData(): BudgetPane | null {
     const isSelf = r.sid === me.sid
     const folder = r.cwd.split('/').filter(Boolean).pop() || r.sid.slice(0, 8)
     const head = isSelf ? '' : t.cleanHead(withoutBrief(r.head))
-    const label = t.cut(head ? `${folder} · ${head}` : folder, 60)
+    // the sidebar's title where the session has one, else its folder and first message
+    const label = t.cut(r.title ?? (head ? `${folder} · ${head}` : folder), 60)
     const limit = (r.quota?.unit === 'pct' ? r.quota.value : eff().blockPct) + (r.quota?.unit === 'usd' ? 0 : r.extra)
     return { label, points: ptsOf(r), limit, usd: usdOf(r), isSelf, ...(depth > 0 ? { depth } : {}) }
   }
@@ -457,7 +487,7 @@ export const register: Register = (on, options) => {
       await $.command.register({
         name: 'budget',
         description: "This session's share of the plan's weekly limit",
-        argumentHint: '[status | status all | 25% | +5% | reset | default 5% | help]',
+        argumentHint: '[status | status all | pane | 25% | +5% | reset | default 5% | help]',
       })
     } catch {
       // the command is a way in, not what counts
@@ -475,7 +505,8 @@ export const register: Register = (on, options) => {
     }
     try {
       $.clock.every(REFRESH_EVERY_MS, () => {
-        void refresh($, true)
+        void readTitle($)
+          .then(() => refresh($, true))
           .then(() => paint($))
           .catch(() => undefined)
       })
@@ -596,7 +627,8 @@ export const register: Register = (on, options) => {
       const cmd = parseArgs(e.args)
       // quiet where the reply says where the session stands; help, the default and a refusal do not
       const shows =
-        cmd.kind === 'status' || (PERSON.has(e.origin.kind) && cmd.kind !== 'help' && !(cmd.kind === 'default' && cmd.value === 'show'))
+        cmd.kind === 'status' ||
+        (PERSON.has(e.origin.kind) && cmd.kind !== 'help' && cmd.kind !== 'pane' && !(cmd.kind === 'default' && cmd.value === 'show'))
       const before = await refresh($, true, shows)
       if (!rec) return { text: `${NAME} has not loaded in this session.` }
       if (!before || !figs) {
@@ -604,17 +636,22 @@ export const register: Register = (on, options) => {
       }
       const dry = mode !== 'enforce'
       if (cmd.kind === 'help') return { text: HELP }
-      if (cmd.kind === 'status') {
+      if (cmd.kind === 'status' || cmd.kind === 'pane') {
         paneAll = cmd.all === true
         const pane = paneData()
         if (!pane) return { text: t.statusText(before, rec.extra, dry) }
-        await update($, paneAtom, () => pane)
-        paneShown = true
-        panePainted = JSON.stringify(pane)
+        // the pane opens only when asked; once open, it shows what the last of the two asked for
+        if (cmd.kind === 'pane' || paneShown) {
+          await update($, paneAtom, () => pane)
+          paneShown = true
+          panePainted = JSON.stringify(pane)
+        }
+        if (cmd.kind === 'status') return { text: statusReply(pane, before, rec.extra) }
         // a plain -p run has no surface to open a pane on
         const surfaces = await $.session.surfaces().catch(() => [])
-        if (surfaces.length > 0) void $.ui.open({ id: PANE, title: 'Session budget' }).catch(() => undefined)
-        return { text: statusReply(pane, before, rec.extra) }
+        if (surfaces.length === 0) return { text: 'No pane here: this session has no screen to show one on.' }
+        void $.ui.open({ id: PANE, title: 'Session budget' }).catch(() => undefined)
+        return { text: t.paneText(paneAll) }
       }
       if (cmd.kind === 'default' && cmd.value === 'show') return { text: t.defaultText(defaultPct, cfg, eff(), dry) }
       if (!PERSON.has(e.origin.kind)) {
@@ -684,7 +721,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
     const pane = await read($, paneAtom)
-    if (!pane) return <Text dimColor>Run /budget status to see this week's sessions.</Text>
+    if (!pane) return <Text dimColor>Run /budget pane to see this week's sessions.</Text>
     return (
       <Box flexDirection="column">
         {pane.status.split('\n').map(line => (

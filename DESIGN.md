@@ -120,13 +120,15 @@ spending goes to them, even if part of it came from claude.ai at the same time.
 
 `$.store` has no versioned writes, so each session writes only its own key:
 `s:<session id>` → `{ v, week, resetsAt, updatedAt, cwd, head, lastCost, bars: { all, fable },
-quota, extra, reserve, warned, weekWarned, stopped, account, host, parent }`, each bar
+quota, extra, reserve, warned, weekWarned, stopped, account, host, parent, title }`, each bar
 `{ cur, seenAt, segs: [[value, usd, since]], obs: [[sent, done, value]] }`.
 
 - `head` is the start of the first prompt, shown in the ranking. *(changed in
   0.3.0)* For a side session, the start of its task: the app's first message
   opens with a background (`Background (from the session that started this
   one):`), then a line `Task:` and the task.
+- *(added in 0.3.1)* `title` is the session's title in the desktop app's
+  sidebar, read from its transcript (Commands, Names), or null.
 - *(added in 0.2.2)* `host` is the desktop app's id of the session (`local_…`, from
   `CLAUDE_CODE_HOST_SESSION_ID`); `parent` is the app's id of the session that
   started it. The parent is in no API: the app writes it as the last line of a
@@ -209,8 +211,15 @@ refused; a delivery entering a stopped session and stopping at its first step.
   line: how many used the week, their points on the all-models bar, and their
   cost. With no `parent` anywhere (the terminal, or before the app has linked
   any) it ranks every session, as before. `/budget status all` always does. The
-  pane remembers which of the two opened it, across the 60 s refresh. The links
+  pane keeps which of the two it shows across the 60 s refresh. The links
   change no figure or decision: each session keeps its own quota.
+- *(added in 0.3.1)* **Names.** A session is named by its title in the desktop
+  app's sidebar. No API gives it: the app writes it into the session's
+  transcript as `{"type":"custom-title","customTitle":…}`, again every so often,
+  so the transcript's end holds the latest. Each session reads its own
+  (`$.session.info().transcriptPath`), at start and with each 60 s refresh, only
+  the bytes added since and never more than the last 256 KB, and keeps the
+  title in its record. Without one, the folder and the first message (or task).
 
 - **Claude cannot run them**: the Skill tool refuses a mod's command.
 - **Changes come only from the person.** A typed `/budget` must reach
@@ -238,8 +247,10 @@ own hook. Claude reads the note under the mod's name.
 
 - **A row above the prompt**: `●●●○○○○○○○ 3.1 / 10 · week ●●●●●●○○○○ 55 / 90`.
   The desktop app draws it above the prompt box (seen with 0.1.0).
-- **`/budget status`** opens a pane with the week's ranking. Whether the desktop
-  app shows panes is still open.
+- **`/budget pane`** opens a pane with the same figures as `/budget status`,
+  updated with each count and every minute. *(changed in 0.3.1)* `/budget
+  status` no longer opens it: in the desktop app it opened a tab each time. Once
+  open, `/budget status` and `/budget status all` switch what it shows.
 - **Warnings and blocks** appear as notices the model never reads
   (`$.session.append` with `type: "system"`).
 

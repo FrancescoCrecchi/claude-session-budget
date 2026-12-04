@@ -8,6 +8,8 @@ import { fmt, num } from './text'
 export type Command =
   /** `all`: every session, not only this one and the ones under it. */
   | { kind: 'status'; all?: true }
+  /** `/budget pane`: opens the pane beside the chat; `all` as for status. */
+  | { kind: 'pane'; all?: true }
   | { kind: 'help' }
   | { kind: 'reset' }
   | { kind: 'set'; value: number; unit: 'pct' | 'usd' | null }
@@ -22,6 +24,8 @@ export function parseArgs(args: string): Command {
   const text = args.trim()
   if (/^(status|show)?$/i.test(text)) return { kind: 'status' }
   if (/^((status|show)\s+)?all$/i.test(text)) return { kind: 'status', all: true }
+  const pane = /^pane(\s+all)?$/i.exec(text)
+  if (pane) return pane[1] ? { kind: 'pane', all: true } : { kind: 'pane' }
   if (/^help$/i.test(text)) return { kind: 'help' }
   const d = /^default(?:\s+(.*))?$/i.exec(text)
   if (d) return parseDefault(d[1]?.trim() ?? '', text)
@@ -58,7 +62,7 @@ function parseDefault(arg: string, text: string): Command {
  * this week only.
  */
 export function apply(cmd: Command, rec: Rec, v: View, figs: Figures, opts: { usdQuotas: boolean }): string {
-  if (cmd.kind === 'status' || cmd.kind === 'help' || cmd.kind === 'default') return ''
+  if (cmd.kind === 'status' || cmd.kind === 'pane' || cmd.kind === 'help' || cmd.kind === 'default') return ''
   if (cmd.kind === 'unknown') return cmd.why ? `Not applied: ${cmd.why}` : `Not understood: "${cmd.text}".\n\n${HELP}`
   if (cmd.kind === 'reset') {
     rec.quota = null
@@ -104,6 +108,7 @@ export function apply(cmd: Command, rec: Rec, v: View, figs: Figures, opts: { us
 export const HELP = [
   '- `/budget` or `/budget status`: this session\'s usage and quota, with the sessions it started in the desktop app',
   '- `/budget status all`: every session on this computer this week',
+  '- `/budget pane`: the same figures in a pane beside the chat, kept up to date (`/budget pane all`: every session)',
   '- `/budget 25%`: sets this session\'s quota',
   '- `/budget +5%`: adds to it for this week (from the reserve once the week is used up)',
   '- `/budget reset`: back to the default quota',

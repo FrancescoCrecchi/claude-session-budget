@@ -75,11 +75,15 @@ test("another session's /budget default reaches this one at the next 60 s refres
   await ui.unmount()
 })
 
-test('/budget status fills the pane with the ranking', async ($, on) => {
-  world(on, { [`s:${SID}`]: overQuota(3) })
+test('/budget status answers in the chat and opens no pane; /budget pane opens it with the ranking', async ($, on) => {
+  const w = world(on, { [`s:${SID}`]: overQuota(3) })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const status = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
   expect(status.text).toContain('| | Session | Used | Cost |\n|---|---|---|---|\n| ●●●○○○○○○○ | **This session** · work | 3% of 10% | $40.00 |')
+  expect(w.opened).toEqual([])
+  const pane = await $.command.run({ command: 'budget', args: 'pane', origin: PERSON, presentation: PRESENTATION })
+  expect(pane.text).toBe('The pane beside the chat shows what `/budget status` shows, and follows the figures every minute.')
+  expect(w.opened).toEqual(['budget'])
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface } as never)
     const mine = await ui.find({ type: 'Text', text: /work/ })
@@ -92,11 +96,11 @@ test('/budget status fills the pane with the ranking', async ($, on) => {
   }
 })
 
-test('the pane follows the figures after /budget status opened it', async ($, on) => {
+test('the pane follows the figures after /budget pane opened it', async ($, on) => {
   const store: Record<string, unknown> = { [`s:${SID}`]: overQuota(3) }
   const w = world(on, store)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  await $.command.run({ command: 'budget', args: 'pane', origin: PERSON, presentation: PRESENTATION })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as never)
   expect((await ui.find({ type: 'Text', text: /work/ }))?.text).toContain('3% of 10%')
   store.default = { v: 1, pct: 5, at: 0 } // another session sets the default
@@ -117,7 +121,7 @@ function linked(): Record<string, unknown> {
 test('the pane shows the sessions this one started, and the line for the rest, in plain text', async ($, on) => {
   world(on, linked(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_me-1' } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  await $.command.run({ command: 'budget', args: 'pane', origin: PERSON, presentation: PRESENTATION })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as never)
   expect((await ui.find({ type: 'Text', text: /fix the login form/ }))?.text).toContain('↳ api-server · fix the login form')
   expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
@@ -125,16 +129,16 @@ test('the pane shows the sessions this one started, and the line for the rest, i
   await ui.unmount()
 })
 
-test('a pane opened by /budget status all keeps every session at the next refresh', async ($, on) => {
+test('a pane opened by /budget pane all keeps every session at the next refresh', async ($, on) => {
   const w = world(on, linked(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_me-1' } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })
+  await $.command.run({ command: 'budget', args: 'pane all', origin: PERSON, presentation: PRESENTATION })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as never)
   expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeTruthy()
   await w.clock.advance(60_000)
   expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /↳/ })).toBeFalsy()
-  // and /budget status goes back to this session's own
+  // and /budget status, with the pane open, takes it back to this session's own
   await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
   await w.clock.advance(60_000)
   expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
