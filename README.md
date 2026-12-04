@@ -13,9 +13,32 @@ works out how much of the plan's weekly bar each session moved, and:
 - lets you raise one session's quota with `/budget +5%`. The session then picks
   up where it stopped.
 
+The row above the prompt box, in dry run:
+
 ```
-budget ●●●○○○○○○○ 3.1% / 10% · week ●●●●●●○○○○ 55 / 90%
+budget ●●●○○○○○○○ 3.1% / 10% · week ●●●●●●○○○○ 55 / 90% · dry run
 ```
+
+Past its quota, a session's row ends with ` · over quota, not stopped (dry run)`
+in dry run, and with ` · stopped` in enforce mode.
+
+`/budget status` answers like this, for a session over its quota in dry run:
+
+> **This session has used its quota: 10.2% of 10%.** Dry run: it goes on.
+> In enforce mode it would be stopped now. To give it more: `/budget +5%` (5 more points this week) or `/budget 25%` (a new quota).
+>
+> **The week:** 55% used of the 90% all sessions share, 35 points left · resets in 2 d 12 h
+>
+> | | Session | Used | Cost |
+> |---|---|---|---|
+> | ●●●●●●●●●● | **This session** · api-server | 10.2% of 10% | $151.20 |
+> | ●●●○○○○○○○ | web-app · fix the login form | 3.1% of 10% | $46.10 |
+>
+> Since counting started this week, 13.3 points went to the sessions here and 2 to claude.ai or other devices.
+
+A session under its quota starts with **This session: 3.1% of its 10% quota.**
+instead. Each session is named by its folder and the start of its first
+message. The command also opens a pane with the same figures beside the chat.
 
 ## How it counts
 
@@ -59,18 +82,29 @@ in the plugin's settings once its figures look right to you.
 | `/budget 25%` | Sets this session's quota to 25% of the week |
 | `/budget +5%` | Adds 5 points for this week. With the week full, it takes them from the reserve |
 | `/budget reset` | Back to the default quota |
+| `/budget default 5%` | Sets the default quota to 5% for every session on this computer without a quota of its own. The first warning moves to half of it |
+| `/budget default` | Shows the default quota and where it comes from |
+| `/budget default reset` | Back to the `block_pct` setting |
 | `/budget help` | The list above |
 
 Claude cannot run them: its Skill tool refuses a mod's command. The mod also
 refuses a change that arrives as another session's message.
+
+`/budget default` keeps the default in the plugin's store, beside the
+sessions' records, not in the plugin's settings: when this was written
+(Claude Code 2.1.334, checked headless) a mod could not change its own settings
+from a session. It overrides `block_pct` and `warn_pct` until
+`/budget default reset`, so a later change to `block_pct` in `/plugin` waits
+until then. Open sessions pick it up within a minute; new sessions start with
+it.
 
 ## Settings
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `mode` | `dry-run` | `enforce` stops sessions; `dry-run` only counts and logs; `off` does nothing |
-| `warn_pct` | 5 | First warning under the default quota, in points of the week |
-| `block_pct` | 10 | Default quota per session, in points of the week |
+| `warn_pct` | 5 | First warning under the default quota, in points of the week. With a `/budget default`, half of that instead |
+| `block_pct` | 10 | Default quota per session, in points of the week, until a `/budget default` overrides it |
 | `reserve_pct` | 10 | Points kept for claude.ai and other devices: sessions stop at 100 minus this |
 | `week_cap` | true | Whether all sessions stop when the week reaches that cap |
 
@@ -110,9 +144,9 @@ shared out after the fact. Specifically:
 - **Not tamper-proof.** The records are a JSON file under `~/.claude/plugins/store/`.
   The mod refuses tool calls that name it, but a determined model or person can
   edit it.
-- **Who can change a quota.** Changes are accepted only from the prompt box, an
-  SDK host or remote control. A `/budget` typed in the desktop app has not been
-  seen yet, so it is not yet known which of these it counts as.
+- **Who can change a quota.** Changes to a quota or to the default are accepted
+  only from the prompt box, an SDK host or remote control. A `/budget` typed in
+  the desktop app passes as the person's (checked live).
 - **Early-access API.** Mods may change between Claude Code releases.
 - **What has been checked in a live session**, in enforce mode: a session stops
   at the request after the one that put it over, halfway through a turn; a
@@ -134,7 +168,9 @@ claude plugin validate .
 claude plugin test .
 ```
 
-The figures are pure functions in `hooks/lib/`, tested in `tests/lib.test.ts`.
+The figures are pure functions in `hooks/lib/`, tested in `tests/lib.test.ts`;
+what the person reads (status, labels, the row, the default) in
+`tests/text.test.ts`.
 The hooks are tested against Claude Code's own test host in
 `tests/hooks.test.ts` and `tests/ui.test.tsx`. One of those tests checks that a
 session over its quota in dry-run mode is never stopped. `DESIGN.md` explains

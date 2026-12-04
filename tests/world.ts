@@ -26,6 +26,33 @@ export function overQuota(points: number): Rec {
   return rec
 }
 
+/** Another session's record, in another folder, at `points` points of the plan. */
+export function other(sid: string, cwd: string, head: string, points = 2): Rec {
+  const rec = overQuota(points)
+  rec.sid = sid
+  rec.cwd = cwd
+  rec.head = head
+  return rec
+}
+
+/**
+ * `$.store` over `store` itself, so a test can write what another session
+ * would, while the plugin runs.
+ */
+function liveStore(on: On, store: Record<string, unknown>) {
+  const copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)))
+  on('store.get', (_, e) => ({ value: copy(store[e.key]) }))
+  on('store.set', (_, e) => {
+    store[e.key] = copy(e.value)
+    return { value: undefined }
+  })
+  on('store.delete', (_, e) => {
+    delete store[e.key]
+    return { value: undefined }
+  })
+  on('store.keys', () => ({ value: Object.keys(store) }))
+}
+
 export type World = { aborted: string[]; dropped: string[]; submitted: string[]; filled: string[]; logs: string[]; written: string[]; next: { steps: number } }
 
 /** The engine beneath the plugin: a session at 30% of the week, a cost ledger, a store, a clock. */
@@ -38,7 +65,7 @@ export function world(
 ): World & { clock: ReturnType<typeof mock.clock> } {
   const w: World = { aborted: [], dropped: [], submitted: [], filled: [], logs: [], written: [], next: { steps: 0 } }
   const clock = mock.clock(on, { now: T0 })
-  mock.store(on, store)
+  liveStore(on, store)
   mock.env(on, { HOME: '/home/someone' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'budget' } }))

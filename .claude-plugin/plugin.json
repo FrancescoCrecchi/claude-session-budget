@@ -1,6 +1,6 @@
 {
   "name": "session-budget",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Gives each Claude Code session a share of the plan's weekly limit, shows which session used what, and can stop a session at its share",
   "icon": "./.claude-plugin/icon.svg",
   "author": {
@@ -31,13 +31,13 @@
     "warn_pct": {
       "type": "number",
       "title": "First warning",
-      "description": "Points of the weekly limit at which a session under the default quota is warned.",
+      "description": "Points of the weekly limit at which a session under the default quota is warned. Under a /budget default, half of that default instead.",
       "default": 5
     },
     "block_pct": {
       "type": "number",
       "title": "Default quota",
-      "description": "Points of the weekly limit a session may use before it stops.",
+      "description": "Points of the weekly limit a session may use before it stops, unless it has a quota of its own. /budget default overrides it until /budget default reset.",
       "default": 10
     },
     "reserve_pct": {

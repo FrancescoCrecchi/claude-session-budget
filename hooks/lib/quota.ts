@@ -20,6 +20,24 @@ export type Config = {
 
 export const DEFAULTS: Config = { warnPct: 5, blockPct: 10, reservePct: 10, weekCap: true, staleMs: 30 * 60 * 1000 }
 
+/** Where `/budget default` keeps the default quota, beside the sessions' `s:` records. */
+export const DEFAULT_KEY = 'default'
+
+/** A default quota read from the store, or null when there is none or it is not one a session can use. */
+export function asDefault(value: unknown): number | null {
+  if (!value || typeof value !== 'object') return null
+  const pct = (value as { pct?: unknown }).pct
+  return typeof pct === 'number' && Number.isFinite(pct) && pct > 0 && pct <= 100 ? pct : null
+}
+
+/**
+ * The settings with the default quota set by `/budget default`: it replaces
+ * block_pct until reset, and the first warning comes at half of it.
+ */
+export function withDefault(cfg: Config, pct: number | null): Config {
+  return pct === null ? cfg : { ...cfg, blockPct: pct, warnPct: pct / 2 }
+}
+
 export type WeekView = {
   used: number
   bar: BarKey
@@ -52,6 +70,8 @@ export type View = {
   week: WeekView | null
   over: boolean
   bar: BarKey
+  /** When the view was computed: what the reset's time left is counted from. */
+  at: number
 }
 
 function sessionPct(rec: Rec, figs: Figures): { pct: number; bar: BarKey } {
@@ -119,5 +139,6 @@ export function view(rec: Rec, figs: Figures, cfg: Config, now: number): View {
     week,
     over: ownOver || (week?.full ?? false),
     bar: own.bar,
+    at: now,
   }
 }

@@ -113,6 +113,10 @@ quota, extra, reserve, warned, weekWarned, stopped }`, each bar
   every record, as each session does every 5 seconds at most: 9 ms for 50
   records of 3 KB, 28 ms for 50 of 20 KB (headless, measured).
 - Records idle for more than 8 days are deleted by any session.
+- *(added in 0.2.0)* One key outside `s:`, `default` → `{ v, pct, at }`: the
+  default quota `/budget default` sets. Any session writes it, at the person's
+  command, and the last write wins; every session reads it at its refresh
+  (every 60 s at most). A value outside (0, 100] counts as none.
 - The shared figures (moves, points, the week, reserve left) are a pure function
   of all the records, cached for a few seconds.
 

@@ -11,7 +11,9 @@ export type Command =
   | { kind: 'reset' }
   | { kind: 'set'; value: number; unit: 'pct' | 'usd' | null }
   | { kind: 'add'; value: number; unit: 'pct' | 'usd' | null }
-  | { kind: 'unknown'; text: string }
+  /** `/budget default`: `show`, a new default in points, or `reset` to block_pct. */
+  | { kind: 'default'; value: number | 'show' | 'reset' }
+  | { kind: 'unknown'; text: string; why?: string }
 
 const ARGS_RE = /^\s*(?:(reset)|(\+)?\s*(\$)?\s*(\d+(?:[.,]\d+)?)\s*([%$])?)?\s*$/i
 
@@ -19,6 +21,8 @@ export function parseArgs(args: string): Command {
   const text = args.trim()
   if (/^(status|show)?$/i.test(text)) return { kind: 'status' }
   if (/^help$/i.test(text)) return { kind: 'help' }
+  const d = /^default(?:\s+(.*))?$/i.exec(text)
+  if (d) return parseDefault(d[1]?.trim() ?? '', text)
   const m = ARGS_RE.exec(text)
   if (!m) return { kind: 'unknown', text }
   const [, reset, plus, dollar, number, suffix] = m
@@ -29,6 +33,22 @@ export function parseArgs(args: string): Command {
   return plus ? { kind: 'add', value, unit } : { kind: 'set', value, unit }
 }
 
+const DEFAULT_RE = /^(\d{1,3}(?:[.,]\d+)?)\s*%?$/
+
+function parseDefault(arg: string, text: string): Command {
+  if (arg === '' || /^(show|status)$/i.test(arg)) return { kind: 'default', value: 'show' }
+  if (/^reset$/i.test(arg)) return { kind: 'default', value: 'reset' }
+  const m = DEFAULT_RE.exec(arg)
+  const value = m?.[1] ? Number(m[1].replace(',', '.')) : NaN
+  if (!(value > 0 && value <= 100)) {
+    const why = arg.includes('$')
+      ? 'the default quota is in points of the weekly limit, for example "/budget default 5%".'
+      : 'the default quota is a share of the weekly limit above 0 and at most 100, for example "/budget default 5%".'
+    return { kind: 'unknown', text, why }
+  }
+  return { kind: 'default', value }
+}
+
 /**
  * Applies a command to the session's record and says what was done. A quota is
  * the most the session may use: raising it takes nothing from the others. Once
@@ -36,8 +56,8 @@ export function parseArgs(args: string): Command {
  * this week only.
  */
 export function apply(cmd: Command, rec: Rec, v: View, figs: Figures, opts: { usdQuotas: boolean }): string {
-  if (cmd.kind === 'status' || cmd.kind === 'help') return ''
-  if (cmd.kind === 'unknown') return `Not understood: "${cmd.text}". ${HELP}`
+  if (cmd.kind === 'status' || cmd.kind === 'help' || cmd.kind === 'default') return ''
+  if (cmd.kind === 'unknown') return cmd.why ? `Not applied: ${cmd.why}` : `Not understood: "${cmd.text}".\n\n${HELP}`
   if (cmd.kind === 'reset') {
     rec.quota = null
     rec.extra = 0
@@ -79,7 +99,11 @@ export function apply(cmd: Command, rec: Rec, v: View, figs: Figures, opts: { us
   return `Done: added ${fmt(cmd.value, unit)} for this week.`
 }
 
-export const HELP =
-  '"/budget" or "/budget status" shows usage and the ranking; "/budget 25%" sets this session\'s quota; ' +
-  '"/budget +5%" adds to it for this week (from the reserve once the week is used up); ' +
-  '"/budget reset" goes back to the default quota.'
+export const HELP = [
+  '- `/budget` or `/budget status`: this session\'s usage and quota, and this week\'s sessions',
+  '- `/budget 25%`: sets this session\'s quota',
+  '- `/budget +5%`: adds to it for this week (from the reserve once the week is used up)',
+  '- `/budget reset`: back to the default quota',
+  '- `/budget default 5%`: sets the default quota of every session on this computer without one of its own',
+  '- `/budget default`: shows the default quota; `/budget default reset` goes back to the block_pct setting',
+].join('\n')

@@ -1,7 +1,16 @@
 // What the person and the model read.
+//
+// The command's replies are markdown (the desktop app and the terminal draw
+// them so); the pane, the notices and what the model reads are plain text. The
+// same functions write both, through a Style.
 
+import type { BudgetRank } from '../../types'
 import type { BarKey } from './record'
-import type { View } from './quota'
+import type { Config, View } from './quota'
+
+export type Style = { b: (s: string) => string; code: (s: string) => string }
+export const MD: Style = { b: s => `**${s}**`, code: s => '`' + s + '`' }
+export const PLAIN: Style = { b: s => s, code: s => `"${s}"` }
 
 export function num(x: number): string {
   const r = Math.round(x * 10) / 10
@@ -13,6 +22,10 @@ export function fmt(value: number, unit: 'pct' | 'usd'): string {
   return '$' + (value && Math.abs(value) < 0.1 ? value.toFixed(4).replace(/0+$/, '').replace(/\.$/, '') : value.toFixed(2))
 }
 
+function points(x: number): string {
+  return `${num(x)} ${num(x) === '1' ? 'point' : 'points'}`
+}
+
 /** The share used, drawn with characters the desktop app's font has: ●●○○○○○○○○. */
 export function meter(used: number, limit: number, width = 10): string {
   const ratio = limit <= 0 ? 1 : Math.min(1, Math.max(0, used / limit))
@@ -22,6 +35,22 @@ export function meter(used: number, limit: number, width = 10): string {
 
 export function barLabel(bar: BarKey): string {
   return bar === 'all' ? 'weekly limit (all models)' : 'weekly limit (Fable)'
+}
+
+/** How long until `at`: "2 d 12 h", "5 h 20 min", "12 min". */
+export function timeLeft(at: number, now: number): string {
+  const min = Math.max(0, Math.round((at - now) / 60_000))
+  const d = Math.floor(min / 1440)
+  const h = Math.floor((min % 1440) / 60)
+  const m = min % 60
+  if (d > 0) return `${d} d ${h} h`
+  if (h > 0) return `${h} h ${m} min`
+  return m > 0 ? `${m} min` : 'under a minute'
+}
+
+function resetIn(v: View): string {
+  const at = v.week?.resetsAt ?? null
+  return at === null ? '' : ` in ${timeLeft(at, v.at)}`
 }
 
 export function usedText(v: View): string {
@@ -36,81 +65,171 @@ export function quotaText(v: View, extra: number): string {
   return `Quota ${fmt(v.limit, v.unit)} (${origin}${raised})`
 }
 
-function reset(at: number | null): string {
-  if (at === null) return 'the weekly reset'
-  const d = new Date(at)
-  return `the weekly reset (${d.toISOString().slice(0, 16).replace('T', ' ')} UTC)`
+function unblockHint(v: View, s: Style): string {
+  if (v.unit === 'usd') return `${s.code('/budget +50$')} (50 more dollars this week) or ${s.code('/budget 300$')} (a new quota)`
+  return `${s.code('/budget +5%')} (5 more points this week) or ${s.code('/budget 25%')} (a new quota)`
 }
 
-export function weekText(v: View): string {
+/** What lets this session go on once the week is used up: points of the reserve, or nothing. */
+function reserveHint(v: View, s: Style): string {
   const w = v.week
   if (!w) return ''
-  if (w.reached && !w.full) {
-    if (w.stale) return ` The week read ${num(w.used)}% over half an hour ago: the next request reads it again.`
-    return ` The week is used up (${num(w.used)}% of the ${barLabel(w.bar)}): this session goes on with ${num(w.spare)}% from the reserve.`
-  }
-  let text = ` The week: ${num(w.used)}% of the ${barLabel(w.bar)} used, ${num(w.left)}% left before the ${num(w.ceiling)}% all sessions share`
-  if (v.unit === 'pct' && !v.over && w.left < v.limit - v.used) text += ': this session stops there, before its quota'
-  return text + '.'
-}
-
-export function weekFullText(v: View): string {
-  const w = v.week
-  if (!w) return ''
-  const text =
-    `the week is used up: ${num(w.used)}% of the ${barLabel(w.bar)}, and the sessions share ${num(w.ceiling)}%. ` +
-    `Every session on this computer stops until ${reset(w.resetsAt)}.`
   if (w.reserveLeft >= 0.1) {
     const pts = num(Math.min(5, Math.floor(w.reserveLeft * 10) / 10))
     return (
-      text +
-      ` To let this session go on, run "/budget +${pts}%": it takes ${pts} points from the reserve kept for ` +
+      `To let this session go on: ${s.code(`/budget +${pts}%`)} takes ${pts} points from the reserve kept for ` +
       `claude.ai and other devices (${num(w.reserveLeft)}% left), for this week only.`
     )
   }
-  return text + ' The reserve is used up too: to go on anyway, lower reserve_pct in the plugin\'s settings.'
+  return "The reserve is used up too: to go on anyway, lower reserve_pct in the plugin's settings."
 }
 
-function unblockHint(v: View): string {
-  if (v.unit === 'usd') return '"/budget +50$" (50 more dollars for this week) or "/budget 300$" (a new quota)'
-  return '"/budget +5%" (5 more points for this week) or "/budget 25%" (a new quota)'
+/** The week used up, for a session whose own quota is not. */
+function weekFullLines(v: View, dry: boolean, s: Style): string[] {
+  const w = v.week
+  if (!w) return []
+  const head = `${s.b(`The week is used up: ${num(w.used)}% of the ${num(w.ceiling)}% all sessions share.`)}`
+  const until = `until the weekly reset${resetIn(v)}`
+  if (dry) {
+    return [
+      `${head} Dry run: every session goes on.`,
+      `In enforce mode every session on this computer would stop ${until}. ${reserveHint(v, s)}`,
+    ]
+  }
+  return [`${head} Every session on this computer is stopped ${until}.`, reserveHint(v, s)]
 }
 
-export function warningText(v: View, extra: number): string {
-  return (
-    `Session budget: ${meter(v.used, v.limit)} ${usedText(v)} used this week. ` +
-    `${quotaText(v, extra)}: the session stops when it reaches it.${weekText(v)}`
-  )
+/** The first lines of every reply: where this session stands, and what to do when it is over. */
+export function headline(v: View, extra: number, dry: boolean, s: Style = MD): string[] {
+  if (v.ownOver) {
+    const used = `${fmt(v.used, v.unit)} of ${fmt(v.limit, v.unit)}`
+    const lines = dry
+      ? [
+          `${s.b(`This session has used its quota: ${used}.`)} Dry run: it goes on.`,
+          `In enforce mode it would be stopped now. To give it more: ${unblockHint(v, s)}.`,
+        ]
+      : [`${s.b(`This session has used its quota: ${used}.`)} It is stopped.`, `To go on: ${unblockHint(v, s)}, or start a new session.`]
+    const w = v.week
+    if (w?.full) {
+      const who = dry ? 'in enforce mode every session on this computer would stop' : 'every session on this computer is stopped'
+      lines.push(
+        `Besides, the week is used up (${num(w.used)}% of the ${num(w.ceiling)}% all sessions share): ${who} ` +
+          `until the weekly reset${resetIn(v)}. ${reserveHint(v, s)}`,
+      )
+    }
+    return lines
+  }
+  if (v.week?.full) return weekFullLines(v, dry, s)
+  if (v.unit === 'pct' && !v.measured) {
+    return [`${s.b(`This session: not measured yet, its quota is ${fmt(v.limit, 'pct')}.`)} The plan's weekly bar has not been read this week.`]
+  }
+  let note = ''
+  if (v.custom) note = extra ? ` Set for this session, with ${fmt(extra, v.unit)} added this week.` : ' Set for this session.'
+  else if (extra) note = ` It includes ${fmt(extra, v.unit)} added this week.`
+  return [`${s.b(`This session: ${fmt(v.used, v.unit)} of its ${fmt(v.limit, v.unit)} quota.`)}${note}`]
 }
 
-export function weekWarningText(v: View): string {
+/** The week all the sessions here share, in one line; empty with no cap or no reading. */
+export function weekLine(v: View, dry: boolean, s: Style = MD): string {
   const w = v.week
   if (!w) return ''
+  const label = s.b('The week:')
+  const bar = w.bar === 'fable' ? ' on the Fable bar' : ''
+  const resets = w.resetsAt === null ? '' : ` · resets${resetIn(v)}`
+  if (w.reached && !w.full) {
+    if (w.stale) return `${label} it read ${num(w.used)}%${bar} over half an hour ago: the next request reads it again.`
+    return (
+      `${label} used up (${num(w.used)}% of the ${num(w.ceiling)}% all sessions share${bar}): ` +
+      `this session goes on with ${points(w.spare)} from the reserve${resets}`
+    )
+  }
+  let text = `${label} ${num(w.used)}% used${bar} of the ${num(w.ceiling)}% all sessions share, ${w.left > 0 ? `${points(w.left)} left` : 'none left'}`
+  if (v.unit === 'pct' && !v.over && w.left < v.limit - v.used) {
+    text += dry ? ': this session would stop there, before its quota' : ': this session stops there, before its quota'
+  }
+  return text + resets
+}
+
+/** `/budget status`, and the replies to the commands that change a quota: the headline, the week, and what is given. */
+export function statusText(v: View, extra: number, dry: boolean, s: Style = MD, lead = ''): string {
+  const head = headline(v, extra, dry, s).filter(Boolean).join('\n')
+  // a week line under a headline that already says the week is used up says it twice
+  const week = v.week?.full && !v.ownOver ? '' : weekLine(v, dry, s)
+  return [lead, head, week].filter(Boolean).join('\n\n')
+}
+
+/** Escapes what a markdown table cell would read as markup. */
+export function escapeMd(text: string): string {
+  return text.replace(/[\\`*_|[\]<>~#]/g, c => '\\' + c)
+}
+
+export function cut(text: string, max: number): string {
+  return text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text
+}
+
+/** The ranking as a markdown table. */
+export function rankTable(ranks: readonly BudgetRank[]): string {
+  const rows = ranks.map(r => {
+    const label = r.isSelf ? `**This session** · ${escapeMd(r.label)}` : escapeMd(r.label)
+    return `| ${meter(r.points, r.limit)} | ${label} | ${num(r.points)}% of ${num(r.limit)}% | ${fmt(r.usd, 'usd')} |`
+  })
+  return ['| | Session | Used | Cost |', '|---|---|---|---|', ...rows].join('\n')
+}
+
+/** The ranking as lines of plain text, for the pane. */
+export function rankLine(r: BudgetRank): string {
+  const label = r.isSelf ? `This session · ${r.label}` : r.label
+  return `${meter(r.points, r.limit)} ${`${num(r.points)}% of ${num(r.limit)}%`.padStart(10)}  ${fmt(r.usd, 'usd').padStart(8)}  ${label}`
+}
+
+/** Where the bar's points went this week. */
+export function footText(all: { value: number | null; shared: number; elsewhere: number }): string {
+  if (all.value === null) return 'No reading of the plan this week yet.'
+  const here = all.shared > 0 ? points(all.shared) : 'no points'
+  const away = all.elsewhere <= 0 ? 'none' : all.shared > 0 ? num(all.elsewhere) : points(all.elsewhere)
+  return `Since counting started this week, ${here} went to the sessions here and ${away} to claude.ai or other devices.`
+}
+
+/** `/budget default`: the default quota, and where it comes from. */
+export function defaultText(pct: number | null, cfg: Config, effective: Config, dry: boolean, s: Style = MD): string {
+  const stops = dry ? 'would stop there in enforce mode' : 'stops there'
+  const what =
+    `every session on this computer without a quota of its own ${stops}, and is first warned at ` +
+    `${fmt(effective.warnPct, 'pct')}.`
+  if (pct === null) {
+    return (
+      `${s.b(`The default quota is ${fmt(cfg.blockPct, 'pct')}`)}, from the block_pct setting: ${what} ` +
+      `To change it for every session: ${s.code('/budget default 5%')}.`
+    )
+  }
+  return (
+    `${s.b(`The default quota is ${fmt(pct, 'pct')}`)}, set with ${s.code('/budget default')}: ${what} ` +
+    `It overrides the block_pct setting (${fmt(cfg.blockPct, 'pct')}) until ${s.code('/budget default reset')}.`
+  )
+}
+
+export function warningText(v: View, extra: number, dry: boolean): string {
+  const stops = dry ? 'would stop (dry run)' : 'stops'
+  const week = weekLine(v, dry, PLAIN)
+  return (
+    `Session budget: ${meter(v.used, v.limit)} ${usedText(v)} used this week. ` +
+    `${quotaText(v, extra)}: the session ${stops} when it reaches it.${week ? ' ' + week + '.' : ''}`
+  )
+}
+
+export function weekWarningText(v: View, dry: boolean): string {
+  const w = v.week
+  if (!w) return ''
+  const stops = dry ? 'would stop in enforce mode' : 'stops'
   return (
     `Session budget: the week is at ${num(w.used)}% of the ${barLabel(w.bar)}, ${num(w.left)}% before the ` +
-    `${num(w.ceiling)}% all sessions share: there every session on this computer stops, whatever its quota.`
+    `${num(w.ceiling)}% all sessions share: there every session on this computer ${stops}, whatever its quota.`
   )
 }
 
-export function blockedText(v: View): string {
-  if (!v.ownOver) return `Session budget: ${meter(v.used, v.limit)} ${usedText(v)} used this week, but ${weekFullText(v)}`
-  return (
-    `Session budget used up: ${meter(v.used, v.limit)} ${usedText(v)} used this week (quota ${fmt(v.limit, v.unit)}). ` +
-    `To go on, run ${unblockHint(v)}, or start a new session.` +
-    (v.week?.full ? ' Besides, ' + weekFullText(v) : '')
-  )
-}
-
-export function statusText(v: View, extra: number, lead: string, dryRun: boolean): string {
-  const state = !v.over
-    ? 'The session is active.'
-    : v.ownOver
-      ? `The session is stopped: run ${unblockHint(v)}.`
-      : 'The session is stopped: ' + weekFullText(v)
-  const mode = dryRun ? ' (Dry run: nothing is stopped, decisions go to the log.)' : ''
-  return [lead, state, `Used: ${meter(v.used, v.limit)} ${usedText(v)}.`, `${quotaText(v, extra)}.${weekText(v)}${mode}`]
-    .filter(Boolean)
-    .join(' ')
+/** A session over its quota or a full week, as a notice, a refused prompt or a refused tool call reads it. */
+export function blockedText(v: View, extra: number, dry: boolean): string {
+  return 'Session budget: ' + headline(v, extra, dry, PLAIN).filter(Boolean).join(' ')
 }
 
 /** For the model, when a command freed the session. */
@@ -128,10 +247,34 @@ export function typedText(prompt: string): string {
   return prompt.replace(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/g, '').trim()
 }
 
+// An opening tag, with or without the `\~` some surfaces write after the `<`.
+const OPEN = String.raw`<(?:\\?~)?`
+
+/**
+ * A prompt as a label: the typed words without the blocks the app wraps around
+ * them (context, command output) and without tags. A shell command typed with
+ * `!` keeps its command. A block cut short (heads are stored cut) goes to the end.
+ */
+export function cleanHead(text: string): string {
+  let s = typedText(text)
+  s = s.replace(new RegExp(`${OPEN}bash-input>([\\s\\S]*?)(?:${OPEN}/bash-input>|$)`, 'gi'), ' ! $1 ')
+  s = s.replace(new RegExp(`${OPEN}([a-z]\\w*(?:-\\w+)+)\\b[^>]*>[\\s\\S]*?(?:${OPEN}/\\1>|$)`, 'gi'), ' ')
+  s = s.replace(new RegExp(`${OPEN}/?[a-z][\\w:-]*(?:\\s[^<>]*)?/?>`, 'gi'), ' ')
+  return s.replace(/\s+/g, ' ').trim()
+}
+
 /** The row above the prompt. */
-export function row(v: View): string {
+export function row(v: View, dry: boolean): string {
   const own = v.measured || v.unit === 'usd' ? `${meter(v.used, v.limit)} ${fmt(v.used, v.unit)} / ${fmt(v.limit, v.unit)}` : 'not measured yet'
   const w = v.week ? ` · week ${meter(v.week.used, v.week.ceiling)} ${num(v.week.used)} / ${num(v.week.ceiling)}%` : ''
-  const state = v.over ? ' · stopped' : ''
+  const state = !v.over
+    ? dry
+      ? ' · dry run'
+      : ''
+    : !dry
+      ? ' · stopped'
+      : v.ownOver
+        ? ' · over quota, not stopped (dry run)'
+        : ' · week full, not stopped (dry run)'
   return `budget ${own}${w}${state}`
 }

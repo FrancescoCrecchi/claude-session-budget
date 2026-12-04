@@ -15,7 +15,7 @@ import { apply, HELP, parseArgs } from './lib/command'
 import { figures, type Figures } from './lib/points'
 import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
-import { DEFAULTS, view, type Config, type View } from './lib/quota'
+import { asDefault, DEFAULT_KEY, DEFAULTS, view, withDefault, type Config, type View } from './lib/quota'
 import { asRec, newRec, type Rec } from './lib/record'
 import * as t from './lib/text'
 import { parseUsage } from './lib/usage'
@@ -41,6 +41,8 @@ const paneAtom = atom({ plugin: 'session-budget', key: 'pane' } as const, null a
 // This process's state: a reload starts it over, the record stays in the store.
 let mode: Mode = 'dry-run'
 let cfg: Config = DEFAULTS
+/** The default quota set with `/budget default`, read from the store at each refresh; null: block_pct. */
+let defaultPct: number | null = null
 let sid = ''
 let dataDir = ''
 let rec: Rec | null = null
@@ -57,6 +59,11 @@ let logLines: string[] = []
 let logging = false
 let logAgain = false
 let painted = ''
+
+/** The settings as they stand now: block_pct, or the default set with `/budget default`. */
+function eff(): Config {
+  return withDefault(cfg, defaultPct)
+}
 
 function logPath(): string {
   return `${dataDir}/log/${sid}.log`
@@ -125,6 +132,8 @@ async function load($: EngineInterface, cwd: string) {
   }
   const now = await $.clock.now()
   rec = asRec(await $.store.get(KEY + sid)) ?? newRec(sid, cwd, now)
+  // a label kept by an earlier version may hold tags; left empty, the next typed message sets it
+  rec.head = t.cleanHead(rec.head)
   // count what the session spends from now on; keep counting across a reload in the same week
   const cost = (await $.session.usage()).cost?.usd
   if (cost !== undefined && (rec.lastCost === null || cost < rec.lastCost || rec.resetsAt === null || rec.resetsAt <= now)) {
@@ -144,12 +153,14 @@ async function load($: EngineInterface, cwd: string) {
 }
 
 /**
- * Decides again. The other sessions' records are read from the store at most
- * every few seconds; this session's own record always counts as it is now.
+ * Decides again. The other sessions' records, and the default quota, are read
+ * from the store at most every few seconds (and by the 60 s timer); this
+ * session's own record always counts as it is now.
  */
 async function refresh($: EngineInterface, force = false): Promise<View | null> {
   if (!rec) return null
   const now = await $.clock.now()
+  let changed = false
   if (force || now - othersAt >= OTHERS_TTL_MS) {
     const prune = now - prunedAt > PRUNE_EVERY_MS
     const list: Rec[] = []
@@ -166,9 +177,19 @@ async function refresh($: EngineInterface, force = false): Promise<View | null> 
     if (prune) prunedAt = now
     others = list
     othersAt = now
+    const pct = asDefault(await $.store.get(DEFAULT_KEY))
+    if (pct !== defaultPct) {
+      defaultPct = pct
+      changed = true
+    }
   }
   figs = figures([...others, rec], now)
-  current = view(rec, figs, cfg, now)
+  current = view(rec, figs, eff(), now)
+  // a higher default: the warnings come again at its own levels
+  if (changed && rec.quota === null && current.level < rec.warned) {
+    rec.warned = current.level
+    save($)
+  }
   return current
 }
 
@@ -195,19 +216,19 @@ async function settle($: EngineInterface, before: View | null) {
     rec.warned = v.level
     save($)
     await logLine($, 'warn', `${t.num(v.used)}/${t.num(v.limit)}${unit}`)
-    await notice($, t.warningText(v, rec.extra))
+    await notice($, t.warningText(v, rec.extra, mode !== 'enforce'))
   }
   if (v.week && !v.week.reached && v.week.left < 10 && !rec.weekWarned) {
     rec.weekWarned = true
     save($)
     await logLine($, 'week-warn', `${t.num(v.week.used)}%`)
-    await notice($, t.weekWarningText(v))
+    await notice($, t.weekWarningText(v, mode !== 'enforce'))
   }
   const was = before?.over ?? false
   if (v.over && !was) {
     const why = v.ownOver ? `${t.num(v.used)}/${t.num(v.limit)}${unit}` : `week ${t.num(v.week?.used ?? 0)}%`
     await logLine($, mode === 'enforce' ? 'block' : 'would-block', why)
-    await notice($, mode === 'enforce' ? t.blockedText(v) : `Dry run, nothing was stopped. ${t.blockedText(v)}`)
+    await notice($, t.blockedText(v, rec.extra, mode !== 'enforce'))
   } else if (!v.over && was) {
     await logLine($, 'unblock', `${t.num(v.used)}/${t.num(v.limit)}${unit}`)
   }
@@ -261,31 +282,27 @@ function paneData(): BudgetPane | null {
     .map(r => {
       const s = figs?.sessions[r.sid]
       const points = Math.max(s?.points.all ?? 0, s?.points.fable ?? 0)
-      const label = (r.head || r.cwd.split('/').pop() || r.sid.slice(0, 8)).replace(/\s+/g, ' ').slice(0, 60)
-      return { label, points, limit: (r.quota?.unit === 'pct' ? r.quota.value : cfg.blockPct) + (r.quota?.unit === 'usd' ? 0 : r.extra), usd: s?.usd.all ?? 0, isSelf: r.sid === rec?.sid }
+      const isSelf = r.sid === rec?.sid
+      const folder = r.cwd.split('/').filter(Boolean).pop() || r.sid.slice(0, 8)
+      const head = isSelf ? '' : t.cleanHead(r.head)
+      const label = t.cut(head ? `${folder} · ${head}` : folder, 60)
+      return { label, points, limit: (r.quota?.unit === 'pct' ? r.quota.value : eff().blockPct) + (r.quota?.unit === 'usd' ? 0 : r.extra), usd: s?.usd.all ?? 0, isSelf }
     })
     .filter(x => x.usd > 0 || x.points > 0 || x.isSelf)
     .sort((a, b) => b.points - a.points)
     .slice(0, 20)
-  const all = figs.bars.all
-  const foot =
-    all.value === null
-      ? 'No reading of the plan this week yet.'
-      : `The bar: ${all.value}% of the ${t.barLabel('all')}, ${t.num(all.shared)} points shared among the sessions here, ${t.num(all.elsewhere)} used elsewhere.`
-  return { status: t.statusText(current, rec.extra, '', mode !== 'enforce'), ranks, foot }
+  return { status: t.statusText(current, rec.extra, mode !== 'enforce', t.PLAIN), ranks, foot: t.footText(figs.bars.all) }
 }
 
-function paneText(p: BudgetPane): string {
-  const lines = p.ranks.map(
-    r => `${t.meter(r.points, r.limit)} ${t.num(r.points).padStart(4)}/${t.num(r.limit)}%  ${t.fmt(r.usd, 'usd').padStart(8)}  ${r.label}${r.isSelf ? ' (this session)' : ''}`,
-  )
-  return [p.status, lines.length ? "This week's sessions:\n" + lines.join('\n') : '', p.foot].filter(Boolean).join('\n\n')
+/** `/budget status` as the command's reply: the same as the pane, in markdown. */
+function statusReply(p: BudgetPane, v: View, extra: number): string {
+  return [t.statusText(v, extra, mode !== 'enforce'), t.rankTable(p.ranks), p.foot].join('\n\n')
 }
 
 /** Redraws the row when what it says changed. */
 async function paint($: EngineInterface) {
   if (!current) return
-  const row: BudgetRow = { text: t.row(current) + (mode === 'enforce' ? '' : ' · dry run'), isOver: current.over }
+  const row: BudgetRow = { text: t.row(current, mode !== 'enforce'), isOver: current.over }
   const key = JSON.stringify(row)
   if (key === painted) return
   painted = key
@@ -310,7 +327,7 @@ export const register: Register = (on, options) => {
       await $.command.register({
         name: 'budget',
         description: "This session's share of the plan's weekly limit",
-        argumentHint: '[status | 25% | +5% | reset | help]',
+        argumentHint: '[status | 25% | +5% | reset | default 5% | help]',
       })
       await load($, e.cwd)
       await refresh($, true)
@@ -379,8 +396,11 @@ export const register: Register = (on, options) => {
     try {
       const person = e.command === undefined && PERSON.has(e.origin.kind)
       if (rec && person && !rec.head) {
-        rec.head = t.typedText(e.text).replace(/\s+/g, ' ').slice(0, 80)
-        save($)
+        const head = t.cleanHead(e.text)
+        if (head) {
+          rec.head = head.slice(0, 80)
+          save($)
+        }
       }
       // a command (/budget among them) always goes through; deliveries stop at their first request
       if (mode === 'enforce' && person) {
@@ -390,7 +410,7 @@ export const register: Register = (on, options) => {
           save($)
           void $.prompt.fill({ text: t.typedText(e.text), mode: 'replace' }).catch(() => undefined)
           await logLine($, 'refuse', 'prompt')
-          return { drop: t.blockedText(v) }
+          return { drop: t.blockedText(v, rec.extra, false) }
         }
       }
     } catch {
@@ -402,7 +422,7 @@ export const register: Register = (on, options) => {
   on('tool.call', async ($, e, next) => {
     if (mode === 'enforce') {
       try {
-        if (current?.over) return { deny: t.blockedText(current) }
+        if (current?.over) return { deny: t.blockedText(current, rec?.extra ?? 0, false) }
         if (JSON.stringify(e).includes(STORE_FILE)) {
           return { deny: `${NAME}: this file holds the session budgets and is not for tools.` }
         }
@@ -430,18 +450,39 @@ export const register: Register = (on, options) => {
       if (cmd.kind === 'help') return { text: HELP }
       if (cmd.kind === 'status') {
         const pane = paneData()
-        if (!pane) return { text: t.statusText(before, rec.extra, '', dry) }
+        if (!pane) return { text: t.statusText(before, rec.extra, dry) }
         await update($, paneAtom, () => pane)
         // a plain -p run has no surface to open a pane on
         const surfaces = await $.session.surfaces().catch(() => [])
         if (surfaces.length > 0) void $.ui.open({ id: PANE, title: 'Session budget' }).catch(() => undefined)
-        return { text: paneText(pane) }
+        return { text: statusReply(pane, before, rec.extra) }
       }
-      if (!PERSON.has(e.origin.kind)) return {
-          text: 'Only the person at this session can change its budget. If you typed this yourself, please open an issue; to go on meanwhile, set the mode to dry-run in /plugin.',
+      if (cmd.kind === 'default' && cmd.value === 'show') return { text: t.defaultText(defaultPct, cfg, eff(), dry) }
+      if (!PERSON.has(e.origin.kind)) {
+        const what = cmd.kind === 'default' ? 'the default quota' : 'its budget'
+        return {
+          text: `Only the person at this session can change ${what}. If you typed this yourself, please open an issue; to go on meanwhile, set the mode to dry-run in /plugin.`,
         }
-      const lead = apply(cmd, rec, before, figs, { usdQuotas: !before.measured })
-      const after = view(rec, figs, cfg, await $.clock.now())
+      }
+      let lead: string
+      if (cmd.kind === 'default') {
+        // every session reads it at its next refresh: the 60 s timer, or sooner
+        const pct = typeof cmd.value === 'number' ? cmd.value : null
+        await writing
+        if (pct === null) await $.store.delete(DEFAULT_KEY)
+        else await $.store.set(DEFAULT_KEY, { v: 1, pct, at: await $.clock.now() })
+        defaultPct = pct
+        const d = eff()
+        lead =
+          pct === null
+            ? `Done: the default quota is back to the block_pct setting, ${t.fmt(d.blockPct, 'pct')}, with the first warning at ${t.fmt(d.warnPct, 'pct')}.`
+            : `Done: the default quota is now ${t.fmt(d.blockPct, 'pct')} for every session on this computer without a quota of its own, ` +
+              `with the first warning at ${t.fmt(d.warnPct, 'pct')}. Open sessions pick it up within a minute.`
+        if (rec.quota) lead += ` This session keeps its own quota, ${t.fmt(rec.quota.value, rec.quota.unit)}.`
+      } else {
+        lead = apply(cmd, rec, before, figs, { usdQuotas: !before.measured })
+      }
+      const after = view(rec, figs, eff(), await $.clock.now())
       current = after
       rec.warned = after.level
       save($)
@@ -459,7 +500,7 @@ export const register: Register = (on, options) => {
         }
       }
       await paint($)
-      return { text: t.statusText(after, rec.extra, lead, dry) }
+      return { text: t.statusText(after, rec.extra, dry, t.MD, lead) }
     } catch (err) {
       return { text: `${NAME}: ${String(err)}` }
     }
@@ -486,12 +527,12 @@ export const register: Register = (on, options) => {
     if (!pane) return <Text dimColor>Run /budget status to see this week's sessions.</Text>
     return (
       <Box flexDirection="column">
-        <Text>{pane.status}</Text>
+        {pane.status.split('\n').map(line => (
+          <Text>{line || ' '}</Text>
+        ))}
         <Text> </Text>
         {pane.ranks.map(r => (
-          <Text bold={r.isSelf}>
-            {`${t.meter(r.points, r.limit)} ${t.num(r.points).padStart(4)}/${t.num(r.limit)}%  ${t.fmt(r.usd, 'usd').padStart(8)}  ${r.label}`}
-          </Text>
+          <Text bold={r.isSelf}>{t.rankLine(r)}</Text>
         ))}
         <Text> </Text>
         <Text dimColor>{pane.foot}</Text>

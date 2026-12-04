@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.0 (2026-12-04)
+
+### Added
+
+- `/budget default 5%` sets the default quota of every session on this computer
+  that has no quota of its own, and the first warning moves to half of it.
+  Open sessions pick it up within a minute. `/budget default` shows it and
+  where it comes from; `/budget default reset` goes back to `block_pct`. Only
+  the person at a session can change it. It is kept in the plugin's store,
+  not in the plugin's settings: in Claude Code 2.1.334, checked headless, a mod
+  could not change its own settings from a session.
+
+### Changed
+
+- `/budget status` is markdown: a bold headline on where the session stands,
+  one line on the week with the reset as time left, a table of this week's
+  sessions, and where the bar's points went. Nothing says a session is stopped
+  in dry run: a session over its quota "goes on", and enforce mode "would" stop
+  it. The replies to `/budget 25%`, `+5%` and `reset` use the same headline.
+- The pane draws the same figures as plain text.
+- The row above the prompt ends with ` · over quota, not stopped (dry run)` in
+  dry run and ` · stopped` in enforce mode, instead of ` · stopped · dry run`.
+- Sessions in the ranking are named `<folder> · <first message>`, without the
+  tags the app wraps around a message (`<bash-input>`, context blocks), and
+  escaped for the table. Labels stored by 0.1 are cleaned when shown.
+- Notices and refusals give the weekly reset as time left, not a UTC time.
+
 ## 0.1.1 (2026-12-04)
 
 ### Fixed
