@@ -107,7 +107,7 @@ test('the band shows the sessions this one started under its row, and no other',
     const lines = await ui.findAll({ type: 'Text' })
     expect(lines.map(l => l.text.replace(/[●○]+/g, '#'))).toEqual([
       'budget # 0.7% / 10% · week # 24 / 90% · dry run',
-      '  ↳ # 1.2% / 10% · api-server · fix the login form',
+      '└── # 1.2% / 10% · api-server · fix the login form',
     ])
     // the line under is cut at the band's width; this session's own row wraps, as it did
     expect(lines[1]?.props.wrap).toBe('truncate-end')
@@ -123,7 +123,7 @@ test('a session started from one this session started shows one level further in
   world(on, store, {}, () => 500, true, ME)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
-  expect((await ui.find({ type: 'Text', text: /record the demo/ }))?.text).toMatch(/^ {4}↳ [●○]{10} [\d.]+% \/ 10% · web-app · record the demo$/)
+  expect((await ui.find({ type: 'Text', text: /record the demo/ }))?.text).toMatch(/^\u2007{3} └── [●○]{10} [\d.]+% \/ 10% · web-app · record the demo$/)
   await ui.unmount()
 })
 
@@ -153,14 +153,16 @@ test('the band shows as many as it has room for, then how many more', async ($, 
   let ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   let lines = (await ui.findAll({ type: 'Text' })).map(l => l.text)
   expect(lines).toHaveLength(7)
-  expect(lines.filter(l => l.includes('↳'))).toHaveLength(5)
-  expect(lines[6]).toBe('  … 3 more: /budget status')
+  expect(lines.filter(l => l.startsWith('├── '))).toHaveLength(5)
+  // the line for the rest closes the tree
+  expect(lines[6]).toBe('└── … 3 more: /budget status')
   await ui.unmount()
   // and fewer where the band has fewer rows
   ui = await $.ui.mount({ ...ROW, props: { ...ROW.props, maxRows: 3 }, surface: 'desktop' } as never)
   lines = (await ui.findAll({ type: 'Text' })).map(l => l.text)
   expect(lines).toHaveLength(3)
-  expect(lines[2]).toBe('  … 7 more: /budget status')
+  expect(lines[1]?.startsWith('├── ')).toBe(true)
+  expect(lines[2]).toBe('└── … 7 more: /budget status')
   await ui.unmount()
 })
 
@@ -173,7 +175,7 @@ test('the band follows the sessions this one starts, at the next 60 s refresh', 
   // a session it started counts its first requests
   store['s:sid-kid-0001'] = { ...other('sid-kid-0001', '/home/someone/api-server', 'fix the login form', 3), host: 'local_kid-1', parent: 'local_me-1' }
   await w.clock.advance(60_000)
-  expect((await ui.find({ type: 'Text', text: /fix the login form/ }))?.text).toContain('↳')
+  expect((await ui.find({ type: 'Text', text: /fix the login form/ }))?.text).toMatch(/^└── /)
   await ui.unmount()
 })
 
@@ -182,7 +184,7 @@ test('/budget status all lists every session; the band keeps this one with its o
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const all = await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })
   expect(all.text).toContain('draft the guide')
-  expect(all.text).not.toContain('↳')
+  expect(all.text).not.toMatch(/[├└│]/)
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /fix the login form/ })).toBeTruthy()

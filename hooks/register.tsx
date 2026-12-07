@@ -8,7 +8,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, TurnStepResult } from 'claude-code'
 
-import type { BudgetLine, BudgetRow } from '../types'
+import type { BudgetLine, BudgetRow, BudgetUnder } from '../types'
 
 import { account, observeFable } from './lib/account'
 import { apply, HELP, parseArgs } from './lib/command'
@@ -39,7 +39,7 @@ const STORE_FILE = `plugins/store/${NAME}`
 const BAND_LINES = 6
 
 // What the band above the prompt draws: written after each count and refresh, read while drawing.
-const rowAtom = atom({ plugin: 'session-budget', key: 'row' } as const, null as BudgetRow | null, { shape: 'row-2' })
+const rowAtom = atom({ plugin: 'session-budget', key: 'row' } as const, null as BudgetRow | null, { shape: 'row-3' })
 
 // This process's state: a reload starts it over, the record stays in the store.
 let mode: Mode = 'dry-run'
@@ -403,12 +403,12 @@ function statusReply(v: View, extra: number, all: boolean): string {
   return [status, t.rankTable(r.rows), rest, t.footText(figs.bars.all)].filter(Boolean).join('\n\n')
 }
 
-/** The sessions this one started in the desktop app (and theirs), as lines under its row. */
-function bandLines(): BudgetLine[] {
+/** The sessions this one started in the desktop app (and theirs), in tree order, as lines under its row. */
+function bandLines(): BudgetUnder[] {
   if (!figs || !rec) return []
   return ranking(rec, others, figs, eff().blockPct, false)
     .rows.filter(r => r.depth > 0)
-    .map(r => ({ text: t.bandLine(r), isOver: r.isOver }))
+    .map(r => ({ text: t.bandBody(r), isOver: r.isOver, depth: r.depth }))
 }
 
 /** Redraws the band when what it says changed. */
@@ -655,13 +655,15 @@ export const register: Register = (on, options) => {
       if (under.length === 0) return line(row, true)
       // the lines under this session's row, as many as the band has room for; past them, how many more
       const room = Math.max(0, Math.min(BAND_LINES, e.props.maxRows - 1))
-      const shown = under.length <= room ? under : under.slice(0, Math.max(0, room - 1))
+      const shown: BudgetUnder[] = under.length <= room ? [...under] : under.slice(0, Math.max(0, room - 1))
       const more = under.length - shown.length
+      if (more > 0 && room > 0) shown.push({ text: t.bandMore(more), isOver: false, depth: 1 })
+      // drawn as `tree` draws a folder, over the lines shown: the last one closes the tree
+      const tree = t.treePrefixes(shown.map(l => l.depth))
       return (
         <Box flexDirection="column">
           {line(row, true)}
-          {shown.map(l => line(l))}
-          {more > 0 && room > 0 ? line({ text: t.bandMore(more), isOver: false }) : null}
+          {shown.map((l, i) => line({ text: (tree[i] ?? '') + l.text, isOver: l.isOver }))}
         </Box>
       )
     } catch {

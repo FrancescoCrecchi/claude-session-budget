@@ -170,32 +170,64 @@ export function cut(text: string, max: number): string {
   return text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text
 }
 
-/** A session's place under this one: nothing for this session, ↳ for one it started, one dot more per level below. */
-function under(depth = 0): string {
-  return depth > 0 ? '· '.repeat(depth - 1) + '↳ ' : ''
+/**
+ * A blank as wide as a digit (U+2007), for the tree's indentation: one cell in
+ * a terminal, and in the desktop app's proportional font about as wide as the
+ * lines it stands under, where a plain space is half of that. It is also not
+ * folded with its neighbours where a table is drawn as HTML.
+ */
+const BLANK = '\u2007'
+/** Nothing to see, and not a space: a table cell that would start with blanks keeps them behind it. */
+const GUARD = '\u200b'
+
+/**
+ * What stands before each session in a tree drawn as `tree` draws a folder,
+ * from the sessions' depths in tree order (0: the root, nothing before it):
+ * `├── ` before one with a later one beside it, `└── ` before the last, and
+ * under each level above, `│` while that level goes on.
+ */
+export function treePrefixes(depths: readonly number[]): string[] {
+  // whether, after line i, another session comes at `level` before the tree goes back above it
+  const goesOn = (i: number, level: number) => {
+    for (let j = i + 1; j < depths.length; j++) {
+      const d = depths[j] ?? 0
+      if (d < level) return false
+      if (d === level) return true
+    }
+    return false
+  }
+  return depths.map((depth, i) => {
+    if (depth <= 0) return ''
+    let above = ''
+    for (let level = 1; level < depth; level++) above += (goesOn(i, level) ? '│' + BLANK + BLANK : BLANK + BLANK + BLANK) + ' '
+    return above + (goesOn(i, depth) ? '├── ' : '└── ')
+  })
 }
 
-/** The ranking as a markdown table. */
+/** The ranking as a markdown table: the sessions under this one drawn as a tree in their names. */
 export function rankTable(ranks: readonly Row[]): string {
-  const rows = ranks.map(r => {
-    const label = r.isSelf ? `**This session** · ${escapeMd(r.label)}` : under(r.depth) + escapeMd(r.label)
+  const before = treePrefixes(ranks.map(r => r.depth))
+  const rows = ranks.map((r, i) => {
+    const tree = before[i] ?? ''
+    const label = r.isSelf ? `**This session** · ${escapeMd(r.label)}` : (tree.startsWith(BLANK) ? GUARD : '') + tree + escapeMd(r.label)
     return `| ${meter(r.points, r.limit)} | ${label} | ${num(r.points)}% of ${num(r.limit)}% | ${fmt(r.usd, 'usd')} |`
   })
   return ['| | Session | Used | Cost |', '|---|---|---|---|', ...rows].join('\n')
 }
 
 /**
- * A session under this one, as a line under the row above the prompt: two
- * spaces more per level, its share of the plan against its quota, its name.
+ * A session under this one, as its line under the row above the prompt says
+ * it, after the tree's own marks: its share of the plan against its quota,
+ * then its name.
  */
-export function bandLine(r: Row): string {
+export function bandBody(r: Row): string {
   const over = r.isOver ? ' · over quota' : ''
-  return `${'  '.repeat(Math.max(1, r.depth))}↳ ${meter(r.points, r.limit)} ${num(r.points)}% / ${num(r.limit)}%${over} · ${r.label}`
+  return `${meter(r.points, r.limit)} ${num(r.points)}% / ${num(r.limit)}%${over} · ${r.label}`
 }
 
-/** What the band leaves out past its rows: the sessions `/budget status` lists. */
+/** What the band leaves out past its rows, as the tree's last line: the sessions `/budget status` lists. */
 export function bandMore(count: number): string {
-  return `  … ${count} more: /budget status`
+  return `… ${count} more: /budget status`
 }
 
 /**

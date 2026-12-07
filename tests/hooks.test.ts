@@ -416,9 +416,9 @@ test('/budget status shows this session with the ones it started, and one line f
   const rows = text.split('\n').filter(l => l.startsWith('| ●') || l.startsWith('| ○'))
   expect(rows.map(r => r.split('|')[2]?.trim())).toEqual([
     '**This session** · work',
-    '↳ api-server · fix the login form',
-    '· ↳ web-app · record the demo',
-    '↳ api-server · write the tests',
+    '├── api-server · fix the login form',
+    '│\u2007\u2007 └── web-app · record the demo',
+    '└── api-server · write the tests',
   ])
   expect(text).toContain('The 2 other sessions on this computer: 2.1% of the week, $70.00. To list every session: `/budget status all`.')
   expect(text).not.toContain('draft the guide')
@@ -429,7 +429,7 @@ test('/budget status all lists every session, as before', async ($, on) => {
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const text = (await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })).text ?? ''
   for (const head of ['draft the guide', 'proofread', 'record the demo', 'write the tests']) expect(text).toContain(head)
-  expect(text).not.toContain('↳')
+  expect(text).not.toMatch(/[├└│]/)
   expect(text).not.toContain('other sessions on this computer')
 })
 
@@ -456,9 +456,9 @@ test("sessions are named by the sidebar's title, read from their transcript", as
   expect(store[`s:${SID}`]).toMatchObject({ title: 'Budget per session' })
   const text = (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
   expect(text).toContain('| **This session** · Budget per session |')
-  expect(text).toContain('| ↳ Fix the login form for good |')
+  expect(text).toContain('| ├── Fix the login form for good |')
   // one without a title keeps its folder and first message
-  expect(text).toContain('| ↳ api-server · write the tests |')
+  expect(text).toContain('| └── api-server · write the tests |')
 })
 
 test('a session renamed in the sidebar is renamed here within a minute', async ($, on) => {

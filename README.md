@@ -23,13 +23,14 @@ Past its quota, a session's row ends with ` · over quota, not stopped (dry run)
 in dry run, and with ` · stopped` in enforce mode.
 
 In the desktop app, the sessions this one started show under its row, each
-against its own quota, and the ones they started one level further in:
+against its own quota, and the ones they started under them, drawn as `tree`
+draws a folder:
 
 ```
 budget ●●●○○○○○○○ 3.1% / 10% · week ●●●●●●○○○○ 55 / 90% · dry run
-  ↳ ●○○○○○○○○○ 1.2% / 10% · Fix the login form
-    ↳ ○○○○○○○○○○ 0.4% / 10% · Record the demo
-  ↳ ●●●●●●●●●● 11% / 10% · over quota · Write the tests
+├── ●○○○○○○○○○ 1.2% / 10% · Fix the login form
+│   └── ○○○○○○○○○○ 0.4% / 10% · Record the demo
+└── ●●●●●●●●●● 11% / 10% · over quota · Write the tests
 ```
 
 The band shows up to six of them, fewer where it has less room, then how many
@@ -63,8 +64,9 @@ that started it, as the band does. The other sessions get one line:
 > | | Session | Used | Cost |
 > |---|---|---|---|
 > | ●●●○○○○○○○ | **This session** · api-server | 3.1% of 10% | $46.10 |
-> | ●○○○○○○○○○ | ↳ api-server · fix the login form | 1.2% of 10% | $18.40 |
-> | ○○○○○○○○○○ | · ↳ web-app · record the demo | 0.4% of 10% | $6.20 |
+> | ●○○○○○○○○○ | ├── api-server · fix the login form | 1.2% of 10% | $18.40 |
+> | ○○○○○○○○○○ | │   └── web-app · record the demo | 0.4% of 10% | $6.20 |
+> | ○○○○○○○○○○ | └── api-server · write the tests | 0.2% of 10% | $3.10 |
 >
 > The 3 other sessions on this computer: 6.8% of the week, $101.30. To list every session: `/budget status all`.
 

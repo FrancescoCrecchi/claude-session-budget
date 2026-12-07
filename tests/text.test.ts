@@ -33,6 +33,9 @@ function saysStopped(text: string): boolean {
   return /stop/i.test(text.replace(/would (be )?stop(ped)?/g, ''))
 }
 
+/** The blank the tree is indented with: as wide as a digit. */
+const B = '\u2007'
+
 describe('/budget status', () => {
   test('a session under its quota: its share, then the week', () => {
     const { v } = at(3, 40)
@@ -235,27 +238,57 @@ describe('the line for the sessions left out', () => {
     expect(t.restText(0, 0, 0)).toBe('No other session on this computer used any of the week.')
   })
 
-  test('a session under another is marked by its depth', () => {
+  test('the sessions under this one are drawn as a tree in their names', () => {
     const r = { label: 'web-app · record the demo', points: 1, limit: 10, usd: 6, isSelf: false, depth: 0, isOver: false }
-    expect(t.rankTable([{ ...r, depth: 2 }])).toContain('| · ↳ web-app · record the demo |')
+    const table = t.rankTable([{ ...r, isSelf: true, label: 'api-server' }, { ...r, depth: 1 }, { ...r, depth: 2 }, { ...r, depth: 1 }, { ...r, depth: 2 }])
+    expect(table.split('\n').slice(2).map(l => l.split('|')[2])).toEqual([
+      ' **This session** · api-server ',
+      ' ├── web-app · record the demo ',
+      ` │${B}${B} └── web-app · record the demo `,
+      ' └── web-app · record the demo ',
+      // blanks at a cell's start would be taken for its padding: an unseen mark stands before them
+      ` \u200b${B}${B}${B} └── web-app · record the demo `,
+    ])
+    // every session listed, none under another: no tree
     expect(t.rankTable([r])).toContain('| web-app · record the demo |')
+  })
+})
+
+describe('the tree under a session', () => {
+  test('as `tree` draws a folder: a branch before each, the last one closed, a bar under a level that goes on', () => {
+    expect(t.treePrefixes([1, 2, 2, 1, 2, 3, 1])).toEqual([
+      '├── ',
+      `│${B}${B} ├── `,
+      `│${B}${B} └── `,
+      '├── ',
+      `│${B}${B} └── `,
+      `│${B}${B} ${B}${B}${B} └── `,
+      '└── ',
+    ])
+  })
+
+  test('under the last session of a level, blanks instead of the bar', () => {
+    expect(t.treePrefixes([1, 2, 3])).toEqual(['└── ', `${B}${B}${B} └── `, `${B}${B}${B} ${B}${B}${B} └── `])
+  })
+
+  test('the root has nothing before it, and one session is the last', () => {
+    expect(t.treePrefixes([0, 1])).toEqual(['', '└── '])
+    expect(t.treePrefixes([])).toEqual([])
   })
 })
 
 describe('the band above the prompt', () => {
   const r = { label: 'web-app · record the demo', points: 1.2, limit: 10, usd: 6, isSelf: false, depth: 1, isOver: false }
 
-  test('a session under this one: two spaces more per level, its meter, its name', () => {
-    expect(t.bandLine(r)).toBe('  ↳ ●○○○○○○○○○ 1.2% / 10% · web-app · record the demo')
-    expect(t.bandLine({ ...r, depth: 2 })).toBe('    ↳ ●○○○○○○○○○ 1.2% / 10% · web-app · record the demo')
+  test('a session under this one: its meter against its quota, then its name', () => {
+    expect(t.bandBody(r)).toBe('●○○○○○○○○○ 1.2% / 10% · web-app · record the demo')
   })
 
   test('one past its quota says so before its name', () => {
-    expect(t.bandLine({ ...r, points: 11, isOver: true })).toBe('  ↳ ●●●●●●●●●● 11% / 10% · over quota · web-app · record the demo')
+    expect(t.bandBody({ ...r, points: 11, isOver: true })).toBe('●●●●●●●●●● 11% / 10% · over quota · web-app · record the demo')
   })
 
   test('the line for what the band leaves out', () => {
-    expect(t.bandMore(3)).toBe('  … 3 more: /budget status')
+    expect(t.bandMore(3)).toBe('… 3 more: /budget status')
   })
 })
-

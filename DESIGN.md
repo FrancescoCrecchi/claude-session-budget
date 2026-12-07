@@ -265,9 +265,20 @@ own hook. Claude reads the note under the mod's name.
 - **A row above the prompt**: `●●●○○○○○○○ 3.1 / 10 · week ●●●●●●○○○○ 55 / 90`.
   The desktop app draws it above the prompt box (seen with 0.1.0).
 - *(added in 0.4.0)* **The sessions under it, in the same band.** One line for
-  each session this one started in the desktop app, and theirs two spaces
-  further in: `  ↳ ●○○○○○○○○○ 1.2% / 10% · <name>`, red with ` · over quota`
-  past its quota. At most six, and never more than `maxRows` less this
+  each session this one started in the desktop app, and theirs under them:
+  `├── ●○○○○○○○○○ 1.2% / 10% · <name>`, red with ` · over quota` past its
+  quota. *(changed in 0.4.1)* The tree is drawn as `tree` draws a folder
+  (`treePrefixes` in `text.ts`): `├── ` before each session, `└── ` before the
+  last of its level, `│` under a level that goes on. It is drawn over the lines
+  shown, so the line for the rest, when there is one, closes it. The
+  indentation under a level is U+2007 (a blank as wide as a digit), not plain
+  spaces: the desktop app draws the band in a proportional font, where a plain
+  space is much narrower than the tree's marks (seen: two of them indent by
+  about half a character), and a terminal gives it one cell like any other. In
+  `/budget status` the same marks stand before the names, and a name's cell
+  that would start with blanks starts with U+200B, which a table's renderer
+  does not take for padding. How the nested levels line up in the app's font
+  has not been seen yet. At most six, and never more than `maxRows` less this
   session's row; past that, the last line says how many more. Each of those
   lines is cut at the band's width (`wrap="truncate-end"`, the one cutting value
   the terminal and the desktop app both take), its name last; this session's

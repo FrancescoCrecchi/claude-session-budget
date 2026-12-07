@@ -188,7 +188,9 @@ at the next turn. The row is requested.
 
 - The band's tree (a column of `Text` with `wrap="truncate-end"`) is drawn by
   the kit's terminal and desktop surfaces (`ui.drawn()` rejects a tree the
-  surface refuses). In the desktop app itself the tree has not been seen yet.
+  surface refuses). Seen in the desktop app on 2026-12-07 with 0.4.0: the row
+  and one session under it, two lines, leading spaces kept. Not seen yet:
+  0.4.1's `tree` marks, and a session two levels down.
 - Headless on 2.1.334, in a home of its own with a seeded store: a new session
   id with the app id of a seeded record logs `joined`, takes over its parent,
   title and the 5 points added this week, and `/budget status` shows the two as

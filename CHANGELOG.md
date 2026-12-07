@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1 (2026-12-07)
+
+### Changed
+
+- The sessions under a session are drawn as `tree` draws a folder, in the band
+  above the prompt and in `/budget status`: `├── ` before each, `└── ` before
+  the last, and `│` under a level that goes on. The band's line for the
+  sessions it has no room for closes the tree. 0.4.0 drew `↳` behind spaces,
+  which did not read as a tree.
+
 ## 0.4.0 (2026-12-07)
 
 ### Changed
