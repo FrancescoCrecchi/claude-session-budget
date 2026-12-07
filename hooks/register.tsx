@@ -647,14 +647,13 @@ export const register: Register = (on, options) => {
       const { Box, Text } = $.ui.resolve(e)
       // this session's row wraps where the band is narrow; a line under it is one row, cut at its end if it must
       // one face for the whole band, the surface's monospaced one: the app draws a line with the tree's marks in
-      // it anyway, and the meters' column counts on it. There the dots touch, so off the terminal they stand apart.
-      const dots = (text: string) => (e.surface === 'terminal' ? text : t.spacedDots(text))
+      // it anyway, and the meters' column counts on it
       const line = (l: BudgetLine, isOwn = false) => (
         <Text mono dimColor={!l.isOver} color={l.isOver ? 'red' : undefined} wrap={isOwn ? undefined : 'truncate-end'}>
-          {isOwn ? dots(l.text) : l.text}
+          {l.text}
         </Text>
       )
-      const under = (row.under ?? []).map(u => ({ ...u, tail: dots(u.tail) }))
+      const under = row.under ?? []
       if (under.length === 0) return line(row, true)
       // the lines under this session's row, as many as the band has room for; past them, how many more
       const room = Math.max(0, Math.min(BAND_LINES, e.props.maxRows - 1))

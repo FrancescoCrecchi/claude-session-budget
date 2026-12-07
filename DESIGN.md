@@ -294,9 +294,9 @@ own hook. Claude reads the note under the mod's name.
   meter after it (one session under the row both times; that the tree's marks
   are what selects that font is an inference). *(changed in 0.4.5)* Every
   line of the band, this session's row too, is a `Text mono`: one face, asked
-  for instead of inferred. In that face the app's dots touch, so off the
-  terminal a blank stands between them (`spacedDots`); the terminal keeps
-  them as they were. So the band's
+  for instead of inferred. 0.4.5 also put a blank between the
+  meters' dots off the terminal, where they touch in that face; 0.4.6 took
+  it out again (the person's call). So the band's
   indentation and the blanks before the column are plain spaces. If the app
   draws those lines in its proportional font after all, the order holds and
   only the column is ragged. Not seen in the app yet: two levels, and the

@@ -227,11 +227,6 @@ export function bandTail(r: Row): string {
   return `${meter(r.points, r.limit)} ${num(r.points)}% / ${num(r.limit)}%${r.isOver ? ' · over quota' : ''}`
 }
 
-/** A meter's dots with a blank between them, for a face of one width where they would touch. */
-export function spacedDots(text: string): string {
-  return text.replace(/[●○](?=[●○])/g, '$& ')
-}
-
 /** What the band leaves out past its rows, as the tree's last line: the sessions `/budget status` lists. */
 export function bandMore(count: number): string {
   return `… ${count} more: /budget status`

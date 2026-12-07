@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.6 (2026-12-07)
+
+### Changed
+
+- The meters' dots stand together again in the desktop app, as in the
+  terminal. 0.4.5 put a blank between them. The band stays in one face.
+
 ## 0.4.5 (2026-12-07)
 
 ### Changed

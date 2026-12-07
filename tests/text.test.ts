@@ -296,10 +296,6 @@ describe('the band above the prompt', () => {
     expect(t.bandTail({ ...r, points: 11, isOver: true })).toBe('●●●●●●●●●● 11% / 10% · over quota')
   })
 
-  test('the dots stand apart where a face of one width would make them touch', () => {
-    expect(t.spacedDots('budget ●●○ 3% · week ○○ 5')).toBe('budget ● ● ○ 3% · week ○ ○ 5')
-  })
-
   test('the line for what the band leaves out', () => {
     expect(t.bandMore(3)).toBe('… 3 more: /budget status')
   })
