@@ -16,7 +16,7 @@ works out how much of the plan's weekly bar each session moved, and:
 The row above the prompt box, in dry run:
 
 ```
-budget ●●●○○○○○○○ 3.1% / 10% · week ●●●●●●○○○○ 55 / 90% · dry run
+session budget ●●●○○○○○○○ 3.1% / 10% · weekly budget ●●●●●●○○○○ 55 / 90% · dry run
 ```
 
 Past its quota, a session's row ends with ` · over quota, not stopped (dry run)`
@@ -27,7 +27,7 @@ ones they started under them, drawn as `tree` draws a folder: each by its
 name, then its share of the week against its own quota.
 
 ```
-budget ●●●○○○○○○○ 3.1% / 10% · week ●●●●●●○○○○ 55 / 90% · dry run
+session budget ●●●○○○○○○○ 3.1% / 10% · weekly budget ●●●●●●○○○○ 55 / 90% · dry run
 ├── Fix the login form   ●○○○○○○○○○ 1.2% / 10%
 │   └── Record the demo  ○○○○○○○○○○ 0.4% / 10%
 └── Write the tests      ●●●●●●●●●● 11% / 10% · over quota

@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { other, overQuota, PERSON, PRESENTATION, runStep, SID, world } from './world'
 
-const ROW_TEXT = /budget/
+const ROW_TEXT = /^session budget/
 
 const ROW = {
   plugin: 'session-budget',
@@ -39,7 +39,7 @@ test('enforce: the row says the session is stopped', { options: { mode: 'enforce
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   const row = await ui.find({ type: 'Text', text: ROW_TEXT })
-  expect(row?.text).toBe('budget ●●●●●●●●●● 12% / 10% · week ●●●●○○○○○○ 32 / 90% · stopped')
+  expect(row?.text).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●●○○○○○○ 32 / 90% · stopped')
   await ui.unmount()
 })
 
@@ -59,7 +59,7 @@ test("another session's /budget default reaches this one at the next 60 s refres
 
   store.default = { v: 1, pct: 2, at: 0 }
   await w.clock.advance(60_000)
-  expect((await ui.find({ type: 'Text', text: ROW_TEXT }))?.text).toContain('3% / 2% · week ●●●○○○○○○○ 23 / 90% · over quota, not stopped (dry run)')
+  expect((await ui.find({ type: 'Text', text: ROW_TEXT }))?.text).toContain('3% / 2% · weekly budget ●●●○○○○○○○ 23 / 90% · over quota, not stopped (dry run)')
 
   // a value no session can use is ignored
   store.default = { v: 1, pct: 0, at: 0 }
@@ -106,7 +106,7 @@ test('the band shows the sessions this one started under its row, and no other',
     expect(await ui.drawn()).toMatchObject({ type: 'Box' })
     const lines = await ui.findAll({ type: 'Text' })
     expect(lines.map(l => l.text.replace(/[●○]+/g, '#'))).toEqual([
-      'budget # 0.7% / 10% · week # 24 / 90% · dry run',
+      'session budget # 0.7% / 10% · weekly budget # 24 / 90% · dry run',
       '└── api-server · fix the login form  # 1.2% / 10%',
     ])
     // the line under is one row, cut at the band's width if it must; this session's own row wraps, as it did
@@ -144,7 +144,7 @@ test('a session over its quota is red, and says so', async ($, on) => {
   expect(kid?.text).toMatch(/^└── api-server · fix the login form  [●○]{10} [\d.]+% \/ 1% · over quota$/)
   expect(kid?.props.color).toBe('red')
   // this session's own row is not
-  expect((await ui.find({ type: 'Text', text: /^budget/ }))?.props.color).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: /^session budget/ }))?.props.color).toBeUndefined()
   await ui.unmount()
 })
 

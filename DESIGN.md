@@ -271,8 +271,12 @@ own hook. Claude reads the note under the mod's name.
 
 ## Interface
 
-- **A row above the prompt**: `●●●○○○○○○○ 3.1 / 10 · week ●●●●●●○○○○ 55 / 90`.
+- **A row above the prompt**:
+  `session budget ●●●○○○○○○○ 3.1% / 10% · weekly budget ●●●●●●○○○○ 55 / 90%`.
   The desktop app draws it above the prompt box (seen with 0.1.0).
+  *(changed in 0.4.7)* The two meters are named `session budget` and
+  `weekly budget`; before, `budget` and `week`, which did not say that the
+  first is this session's alone and the second what every session shares.
 - *(added in 0.4.0)* **The sessions under it, in the same band.** One line for
   each session this one started in the desktop app, and theirs under them:
   `├── <name>  ●○○○○○○○○○ 1.2% / 10%`, red with ` · over quota` at its end

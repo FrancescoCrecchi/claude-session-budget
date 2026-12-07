@@ -354,10 +354,10 @@ export function cleanHead(text: string): string {
   return s.replace(/\s+/g, ' ').trim()
 }
 
-/** The row above the prompt. */
+/** The row above the prompt: the session against its quota, then the week all sessions share against its cap. */
 export function row(v: View, dry: boolean): string {
   const own = v.measured || v.unit === 'usd' ? `${meter(v.used, v.limit)} ${fmt(v.used, v.unit)} / ${fmt(v.limit, v.unit)}` : 'not measured yet'
-  const w = v.week ? ` · week ${meter(v.week.used, v.week.ceiling)} ${num(v.week.used)} / ${num(v.week.ceiling)}%` : ''
+  const w = v.week ? ` · weekly budget ${meter(v.week.used, v.week.ceiling)} ${num(v.week.used)} / ${num(v.week.ceiling)}%` : ''
   const state = !v.over
     ? dry
       ? ' · dry run'
@@ -367,5 +367,5 @@ export function row(v: View, dry: boolean): string {
       : v.ownOver
         ? ' · over quota, not stopped (dry run)'
         : ' · week full, not stopped (dry run)'
-  return `budget ${own}${w}${state}`
+  return `session budget ${own}${w}${state}`
 }

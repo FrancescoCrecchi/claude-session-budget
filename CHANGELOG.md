@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.7 (2026-12-07)
+
+### Changed
+
+- The row above the prompt names its two meters: `session budget` before this
+  session's, `weekly budget` before the week's. Before, they read `budget` and
+  `week`.
+
 ## 0.4.6 (2026-12-07)
 
 ### Changed

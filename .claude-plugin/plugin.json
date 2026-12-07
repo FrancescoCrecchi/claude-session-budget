@@ -1,6 +1,6 @@
 {
   "name": "session-budget",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Gives each Claude Code session a share of the plan's weekly limit, shows which session used what, and can stop a session at its share",
   "icon": "./.claude-plugin/icon.svg",
   "author": {

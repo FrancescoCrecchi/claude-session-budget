@@ -179,8 +179,8 @@ describe('labels', () => {
 describe('the row above the prompt', () => {
   test('dry run: over quota, not stopped; enforce: stopped', () => {
     const { v: over } = at(12, 40)
-    expect(t.row(over, true)).toBe('budget ●●●●●●●●●● 12% / 10% · week ●●●●○○○○○○ 40 / 90% · over quota, not stopped (dry run)')
-    expect(t.row(over, false)).toBe('budget ●●●●●●●●●● 12% / 10% · week ●●●●○○○○○○ 40 / 90% · stopped')
+    expect(t.row(over, true)).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●●○○○○○○ 40 / 90% · over quota, not stopped (dry run)')
+    expect(t.row(over, false)).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●●○○○○○○ 40 / 90% · stopped')
     const { v: full } = at(1, 91)
     expect(t.row(full, true).endsWith('· week full, not stopped (dry run)')).toBe(true)
     const { v: fine } = at(3, 40)
