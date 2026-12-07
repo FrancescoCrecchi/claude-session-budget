@@ -120,7 +120,7 @@ spending goes to them, even if part of it came from claude.ai at the same time.
 
 `$.store` has no versioned writes, so each session writes only its own key:
 `s:<session id>` → `{ v, week, resetsAt, updatedAt, cwd, head, lastCost, bars: { all, fable },
-quota, extra, reserve, warned, weekWarned, stopped, account, host, parent, title }`, each bar
+quota, extra, reserve, warned, weekWarned, stopped, account, host, parent, title, joined }`, each bar
 `{ cur, seenAt, segs: [[value, usd, since]], obs: [[sent, done, value]] }`.
 
 - `head` is the start of the first prompt, shown in the ranking. *(changed in
@@ -140,6 +140,23 @@ quota, extra, reserve, warned, weekWarned, stopped, account, host, parent, title
   groups a session with the ones it started (Commands). One session can hold
   several records (a `/clear` starts a new session id), so grouping goes by
   `host`, not by key.
+- *(added in 0.4.0)* **One app session, one quota** (`twins.ts`). A
+  compaction's continuation and a `/clear` start a new session id with the same
+  `host`, so one session in the sidebar leaves several records. They count as
+  one: `view` reads figures in which this session's entry is the sum of its
+  records, bar by bar (`asOne`), and the ranking shows one line per `host`.
+  Each record still has one writer, so nothing is merged in the store. A new
+  record takes over once (`joined`) from the newest earlier one: the quota if it
+  has none, the parent and the title; and, only while it has no week of its
+  own, the week with what belongs to it (`extra`, `reserve`, `warned`,
+  `weekWarned`). Not the first message: the parent is read from the record's
+  own first message while it has none, and a continuation gets the app's
+  notes-folder line again; the ranking names the session by its earliest. Without the week its first reading would empty them
+  (`rollWeek`), and a record that already has a week keeps its own. The reserve
+  is counted once per `host` in `figures`, the most any of its records holds.
+  A record without a `host` (the terminal) is never joined to another. A
+  `claude` started from a shell inside a desktop session inherits that
+  session's `CLAUDE_CODE_HOST_SESSION_ID`, so it counts as that session.
 - About 3 KB per session-week. The 820 KB test had no measurable cost. Reading
   every record, as each session does every 5 seconds at most: 9 ms for 50
   records of 3 KB, 28 ms for 50 of 20 KB (headless, measured).
@@ -200,8 +217,7 @@ refused; a delivery entering a stopped session and stopping at its first step.
 ## Commands
 
 `/budget`, `/budget 25%`, `/budget 250$`, `/budget +5%`, `/budget +50$`,
-`/budget reset`, `/budget status` (opens the ranking), `/budget status all`,
-`/budget help`.
+`/budget reset`, `/budget status`, `/budget status all`, `/budget help`.
 
 - *(added in 0.3.0)* **Whose sessions `/budget status` ranks.** Once a record
   the session reads has a `parent`, the ranking holds this session and the ones
@@ -211,8 +227,9 @@ refused; a delivery entering a stopped session and stopping at its first step.
   line: how many used the week, their points on the all-models bar, and their
   cost. With no `parent` anywhere (the terminal, or before the app has linked
   any) it ranks every session, as before. `/budget status all` always does. The
-  pane keeps which of the two it shows across the 60 s refresh. The links
-  change no figure or decision: each session keeps its own quota.
+  links change no figure or decision: each session keeps its own quota.
+  *(changed in 0.4.0)* The ranking is built in `ranking.ts`, one line per app
+  session, and the band above the prompt draws its lines below this session's.
 - *(added in 0.3.1)* **Names.** A session is named by its title in the desktop
   app's sidebar. No API gives it: the app writes it into the session's
   transcript as `{"type":"custom-title","customTitle":…}`, again every so often,
@@ -247,10 +264,19 @@ own hook. Claude reads the note under the mod's name.
 
 - **A row above the prompt**: `●●●○○○○○○○ 3.1 / 10 · week ●●●●●●○○○○ 55 / 90`.
   The desktop app draws it above the prompt box (seen with 0.1.0).
-- **`/budget pane`** opens a pane with the same figures as `/budget status`,
-  updated with each count and every minute. *(changed in 0.3.1)* `/budget
-  status` no longer opens it: in the desktop app it opened a tab each time. Once
-  open, `/budget status` and `/budget status all` switch what it shows.
+- *(added in 0.4.0)* **The sessions under it, in the same band.** One line for
+  each session this one started in the desktop app, and theirs two spaces
+  further in: `  ↳ ●○○○○○○○○○ 1.2% / 10% · <name>`, red with ` · over quota`
+  past its quota. At most six, and never more than `maxRows` less this
+  session's row; past that, the last line says how many more. Each of those
+  lines is cut at the band's width (`wrap="truncate-end"`, the one cutting value
+  the terminal and the desktop app both take), its name last; this session's
+  own row wraps as before, so its state at the end is never cut. Seeing who used what should need no command:
+  the commands change a quota, and `/budget status` adds the costs and the
+  rest of the computer's sessions.
+- *(removed in 0.4.0)* The pane of 0.1.0 to 0.3.1 and `/budget pane`. The band
+  shows the same sessions unasked, and in the desktop app the pane was a tab to
+  open and close. `/budget pane` now answers that it is gone.
 - **Warnings and blocks** appear as notices the model never reads
   (`$.session.append` with `type: "system"`).
 

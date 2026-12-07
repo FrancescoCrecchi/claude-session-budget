@@ -8,6 +8,8 @@ import { figures, type Figures } from '../hooks/lib/points'
 import { dataDirFor } from '../hooks/lib/paths'
 import { DEFAULTS, view } from '../hooks/lib/quota'
 import { asRec, newRec, weekOf, type Rec } from '../hooks/lib/record'
+import { ranking } from '../hooks/lib/ranking'
+import { adopt, asOne, isTwin } from '../hooks/lib/twins'
 import { parseUsage } from '../hooks/lib/usage'
 
 const RESET = '2026-12-06T21:00:00.000Z'
@@ -586,3 +588,136 @@ describe('the title from the transcript', () => {
   })
 })
 
+
+describe('one app session, several records', () => {
+  /** A record of the app session `host`, as `/budget status` reads it. */
+  const rec = (sid: string, host: string | null, more: Partial<Rec> = {}): Rec => ({ ...newRec(sid, '/work', T0), host, ...more })
+  /** Figures that give each record `[all, fable]` points and $10 a point. */
+  const figsOf = (pts: Record<string, [number, number]>): Figures => {
+    const f = figures([], T0)
+    const sessions: Figures['sessions'] = {}
+    for (const [sid, [all, fable]] of Object.entries(pts)) {
+      sessions[sid] = { points: { all, fable }, tail: { all: 0, fable: 0 }, usd: { all: all * 10, fable: fable * 10 } }
+    }
+    return { ...f, bars: { ...f.bars, all: { ...f.bars.all, value: 40 } }, sessions }
+  }
+
+  test('only records with the same app id are one session', () => {
+    expect(isTwin(rec('a', 'local_x'), rec('b', 'local_x'))).toBe(true)
+    expect(isTwin(rec('a', 'local_x'), rec('b', 'local_y'))).toBe(false)
+    expect(isTwin(rec('a', null), rec('b', null))).toBe(false)
+    expect(isTwin(rec('a', 'local_x'), rec('a', 'local_x'))).toBe(false)
+  })
+
+  test('the quota is measured on the records added up bar by bar, then the larger bar', () => {
+    const me = rec('me', 'local_x')
+    const before = rec('before', 'local_x')
+    const f = figsOf({ me: [3, 0], before: [1, 3], stranger: [9, 0] })
+    const v = view(me, asOne(f, me, [before, rec('stranger', 'local_y')]), DEFAULTS, T0)
+    // 3 + 1 on the all-models bar against 0 + 3 on Fable: 4, not 3 + 3
+    expect(v.pct).toBe(4)
+    expect(v.bar).toBe('all')
+    // and the ranking's row for this session says the same
+    expect(ranking(me, [before], f, 10, false).rows[0]).toMatchObject({ points: 4, usd: 40, isSelf: true })
+    // without another record, the figures are the session's own
+    expect(asOne(f, me, [rec('stranger', 'local_y')])).toBe(f)
+  })
+
+  test("a new record takes over the newest earlier one's quota, links, and week", () => {
+    const now = T0
+    const week = { week: '2026-12-06T21:00:00.000Z', resetsAt: Date.parse(RESET) }
+    const older = rec('older', 'local_x', { updatedAt: T0 - 9 * MIN, quota: { unit: 'pct', value: 30 } })
+    const newer = rec('newer', 'local_x', {
+      ...week,
+      updatedAt: T0 - MIN,
+      quota: { unit: 'pct', value: 20 },
+      extra: 5,
+      reserve: { granted: 2, base: 7 },
+      warned: 1,
+      weekWarned: true,
+      parent: 'local_top',
+      title: 'Budget per session',
+      head: 'plan the budget',
+    })
+    const me = rec('me', 'local_x')
+    expect(adopt(me, [older, newer, rec('stranger', 'local_y', { quota: { unit: 'pct', value: 50 } })], now)?.sid).toBe('newer')
+    expect(me).toMatchObject({
+      joined: true,
+      quota: { unit: 'pct', value: 20 },
+      parent: 'local_top',
+      title: 'Budget per session',
+      // its own first message is still to come
+      head: '',
+      ...week,
+      extra: 5,
+      reserve: { granted: 2, base: 7 },
+      warned: 1,
+      weekWarned: true,
+    })
+    // copies: the earlier record is not changed through the new one
+    me.reserve!.granted = 9
+    expect(newer.reserve?.granted).toBe(2)
+  })
+
+  test("a record with a week of its own, or an earlier one of a week that ended, takes over no week's figures", () => {
+    const week = { week: '2026-12-06T21:00:00.000Z', resetsAt: Date.parse(RESET) }
+    const before = rec('before', 'local_x', { ...week, extra: 5, quota: { unit: 'pct', value: 20 } })
+    const mine = rec('me', 'local_x', { ...week, extra: 1, quota: { unit: 'pct', value: 15 } })
+    adopt(mine, [before], T0)
+    expect(mine).toMatchObject({ extra: 1, quota: { unit: 'pct', value: 15 } })
+    const fresh = rec('fresh', 'local_x')
+    adopt(fresh, [{ ...before, resetsAt: T0 - 1 }], T0)
+    expect(fresh).toMatchObject({ week: null, extra: 0, quota: { unit: 'pct', value: 20 } })
+  })
+
+  test('with no earlier record, or outside the app, nothing is taken over', () => {
+    const me = rec('me', null)
+    expect(adopt(me, [rec('other', null, { quota: { unit: 'pct', value: 20 } })], T0)).toBeNull()
+    expect(me).toMatchObject({ joined: true, quota: null })
+  })
+
+  test('the reserve counts once per app session, under this session when it is one of its records', () => {
+    const a = session('a')
+    const b = session('b')
+    const c = session('c')
+    step(a, T0 + 1 * MIN, 8, 30)
+    step(b, T0 + 2 * MIN, 4, 30)
+    step(c, T0 + 3 * MIN, 4, 30)
+    a.rec.host = 'local_x'
+    b.rec.host = 'local_x'
+    a.rec.reserve = { granted: 3, base: 1 }
+    b.rec.reserve = { granted: 3, base: 1 }
+    c.rec.reserve = { granted: 2, base: 0 }
+    expect(figures([a.rec, b.rec, c.rec], T0 + 4 * MIN, { sid: 'a', account: null }).granted).toEqual({ a: 3, c: 2 })
+    // seen from another session, under the newest record
+    expect(figures([a.rec, b.rec, c.rec], T0 + 4 * MIN, { sid: 'c', account: null }).granted).toEqual({ b: 3, c: 2 })
+  })
+
+  test("the ranking shows a session's records as one row, and counts the rest by session", () => {
+    const me = rec('me', 'local_me', { title: 'Budget per session' })
+    const others = [
+      rec('kid', 'local_kid', { parent: 'local_me', head: 'fix the login form', updatedAt: T0 - 9 * MIN, cwd: '/home/someone/api-server' }),
+      rec('kid-later', 'local_kid', { parent: null, head: 'go on', updatedAt: T0 - MIN, cwd: '/home/someone/api-server' }),
+      rec('solo', 'local_solo'),
+      rec('solo-later', 'local_solo'),
+      rec('terminal', null),
+    ]
+    const f = figsOf({ me: [1, 0], kid: [2, 0], 'kid-later': [1, 0], solo: [1, 0], 'solo-later': [2, 0], terminal: [1, 0] })
+    const r = ranking(me, others, f, 10, false)
+    expect(r.rows.map(row => [row.depth, row.label, row.points])).toEqual([
+      [0, 'Budget per session', 1],
+      // the first message is the earliest record's
+      [1, 'api-server · fix the login form', 3],
+    ])
+    expect(r.rest).toEqual({ count: 2, points: 4, usd: 40 })
+    // every session, one row each
+    const all = ranking(me, others, f, 10, true)
+    expect(all.rows.map(row => [row.label, row.points])).toEqual([
+      ['api-server · fix the login form', 3],
+      ['work', 3],
+      ['work', 1],
+      ['Budget per session', 1],
+    ])
+    expect(all.rest).toBeNull()
+  })
+})

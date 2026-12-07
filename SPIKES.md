@@ -184,6 +184,19 @@ nothing was drawn. When FC opened it in the app, `session.attach` came with
 (`props: { hasSurvey: false, isWorking, maxRows: 12, bodyColumns: 85 }`), again
 at the next turn. The row is requested.
 
+## i. The sessions under the row (0.4.0)
+
+- The band's tree (a column of `Text` with `wrap="truncate-end"`) is drawn by
+  the kit's terminal and desktop surfaces (`ui.drawn()` rejects a tree the
+  surface refuses). In the desktop app itself the tree has not been seen yet.
+- Headless on 2.1.334, in a home of its own with a seeded store: a new session
+  id with the app id of a seeded record logs `joined`, takes over its parent,
+  title and the 5 points added this week, and `/budget status` shows the two as
+  one row against a 15% quota; two records of a session it started show as one
+  row under it. A second run takes nothing over twice.
+- A compaction's continuation gets the notes-folder line again in its first
+  message (seen in the real store: the continuation's record has a parent).
+
 ## Versions
 
 - Checks: the desktop app's Claude Code 2.1.330. Release: 2.1.334.

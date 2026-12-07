@@ -58,6 +58,12 @@ export type Rec = {
   parent: string | null
   /** The session's title in the desktop app's sidebar, read from its transcript, or null. */
   title: string | null
+  /**
+   * This record has taken over, once, what the session's earlier record held
+   * (twins.ts): a compaction's continuation or a `/clear` starts a new record
+   * of the same desktop-app session.
+   */
+  joined: boolean
 }
 
 /** A drop this large (points) may be a restart of the plan; a smaller one is a late response. */
@@ -91,6 +97,7 @@ export function newRec(sid: string, cwd: string, now: number): Rec {
     host: null,
     parent: null,
     title: null,
+    joined: false,
   }
 }
 
@@ -139,6 +146,7 @@ export function asRec(value: unknown): Rec | null {
     host: asHostId(r.host),
     parent: asHostId(r.parent),
     title: typeof r.title === 'string' && r.title.trim() !== '' ? r.title.trim().slice(0, 200) : null,
+    joined: r.joined === true,
   }
 }
 

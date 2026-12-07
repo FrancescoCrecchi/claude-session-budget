@@ -8,7 +8,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, TurnStepResult } from 'claude-code'
 
-import type { BudgetPane, BudgetRank, BudgetRow } from '../types'
+import type { BudgetLine, BudgetRow } from '../types'
 
 import { account, observeFable } from './lib/account'
 import { apply, HELP, parseArgs } from './lib/command'
@@ -16,9 +16,11 @@ import { figures, type Figures } from './lib/points'
 import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
 import { asDefault, DEFAULT_KEY, DEFAULTS, view, withDefault, type Config, type View } from './lib/quota'
-import { asHostId, briefTask, family, parentFrom, TITLE_TAIL, titleFrom, withoutBrief } from './lib/lineage'
+import { asHostId, briefTask, parentFrom, TITLE_TAIL, titleFrom } from './lib/lineage'
+import { ranking } from './lib/ranking'
 import { asRec, isBrokenRec, newRec, switchAccount, type Rec } from './lib/record'
 import * as t from './lib/text'
+import { adopt, asOne } from './lib/twins'
 import { parseUsage } from './lib/usage'
 
 type Mode = 'enforce' | 'dry-run' | 'off'
@@ -33,12 +35,11 @@ const PRUNE_EVERY_MS = 3600 * 1000
 /** Where the person's own words come from: the prompt box, an SDK host, remote control. */
 const PERSON = new Set(['composer', 'sdk', 'bridge'])
 const STORE_FILE = `plugins/store/${NAME}`
-const PANE = 'budget'
+/** The most lines the band shows under this session's row, room allowing. */
+const BAND_LINES = 6
 
-// What the row and the pane draw: written after each count and refresh (the pane once
-// `/budget status` has filled it), read while drawing.
-const rowAtom = atom({ plugin: 'session-budget', key: 'row' } as const, null as BudgetRow | null, { shape: 'row-1' })
-const paneAtom = atom({ plugin: 'session-budget', key: 'pane' } as const, null as BudgetPane | null, { shape: 'pane-1' })
+// What the band above the prompt draws: written after each count and refresh, read while drawing.
+const rowAtom = atom({ plugin: 'session-budget', key: 'row' } as const, null as BudgetRow | null, { shape: 'row-2' })
 
 // This process's state: a reload starts it over, the record stays in the store.
 let mode: Mode = 'dry-run'
@@ -63,14 +64,9 @@ let logLines: string[] = []
 let logging = false
 let logAgain = false
 let painted = ''
-/** The pane follows each count and refresh once `/budget pane` has opened it. */
-let paneShown = false
-/** The pane lists every session (`/budget pane all`, or `/budget status all` while it is open), not only this one's. */
-let paneAll = false
 /** This session's transcript, where its title is read, and how much of it was read already. */
 let transcript: string | null = null
 let titleSeen = 0
-let panePainted = ''
 /** The last error a refresh met, logged once; while refreshes fail, nothing is stopped. */
 let refreshError = ''
 
@@ -273,6 +269,12 @@ async function decide($: EngineInterface, rec: Rec, force: boolean, quiet: boole
     const mine = rec.account
     others = mine === null ? list : list.filter(r => r.account === null || r.account === mine)
     othersAt = now
+    // a new record of a desktop-app session the store already knows: it goes on from the earlier one
+    if (!rec.joined) {
+      const twin = adopt(rec, others, now)
+      save($)
+      if (twin) await logLine($, 'joined', twin.sid.slice(0, 8))
+    }
     const pct = asDefault(await $.store.get(DEFAULT_KEY))
     if (pct !== defaultPct) {
       defaultPct = pct
@@ -280,7 +282,8 @@ async function decide($: EngineInterface, rec: Rec, force: boolean, quiet: boole
     }
   }
   figs = figures([...others, rec], now, { sid: rec.sid, account: rec.account })
-  const v = view(rec, figs, eff(), now)
+  // the quota is measured with the session's earlier records (twins.ts); the ranking reads each record's own
+  const v = view(rec, asOne(figs, rec, others), eff(), now)
   refreshError = ''
   await setCurrent($, v, { said: quiet })
   // a higher default: the warnings come again at its own levels
@@ -391,82 +394,31 @@ async function readCard($: EngineInterface, result: unknown) {
   await refresh($, true)
 }
 
-/**
- * The ranking `/budget status` shows: this session with the ones it started
- * (and theirs) in the desktop app, and one line for the rest. Until the store
- * holds a session started by another, or with `/budget status all`, every
- * session this week, as before.
- */
-function paneData(): BudgetPane | null {
-  if (!figs || !rec || !current) return null
-  const f = figs
-  const me = rec
-  const ptsOf = (r: Rec) => {
-    const s = f.sessions[r.sid]
-    return Math.max(s?.points.all ?? 0, s?.points.fable ?? 0)
-  }
-  const usdOf = (r: Rec) => f.sessions[r.sid]?.usd.all ?? 0
-  const used = (r: Rec) => usdOf(r) > 0 || ptsOf(r) > 0
-  const rank = (r: Rec, depth: number): BudgetRank => {
-    const isSelf = r.sid === me.sid
-    const folder = r.cwd.split('/').filter(Boolean).pop() || r.sid.slice(0, 8)
-    const head = isSelf ? '' : t.cleanHead(withoutBrief(r.head))
-    // the sidebar's title where the session has one, else its folder and first message
-    const label = t.cut(r.title ?? (head ? `${folder} · ${head}` : folder), 60)
-    const limit = (r.quota?.unit === 'pct' ? r.quota.value : eff().blockPct) + (r.quota?.unit === 'usd' ? 0 : r.extra)
-    return { label, points: ptsOf(r), limit, usd: usdOf(r), isSelf, ...(depth > 0 ? { depth } : {}) }
-  }
-  const status = t.statusText(current, me.extra, mode !== 'enforce', t.PLAIN)
-  const foot = t.footText(f.bars.all)
-  const grouped = !paneAll && [...others, me].some(r => r.parent !== null)
-  if (!grouped) {
-    const ranks = [...others, me]
-      .map(r => rank(r, 0))
-      .filter(x => x.usd > 0 || x.points > 0 || x.isSelf)
-      .sort((a, b) => b.points - a.points)
-      .slice(0, 20)
-    return { status, ranks, foot }
-  }
-  const tree = family(me, others, (a, b) => ptsOf(b) - ptsOf(a))
-  // a session that used nothing this week stays only to hold one under it that did
-  const keep = tree.map(() => false)
-  for (let i = tree.length - 1; i >= 0; i--) {
-    const node = tree[i]
-    if (!node) continue
-    let below = false
-    for (let j = i + 1; j < tree.length && (tree[j]?.depth ?? 0) > node.depth; j++) below ||= keep[j] === true
-    keep[i] = node.rec.sid === me.sid || used(node.rec) || below
-  }
-  const ranks = tree.filter((_, i) => keep[i]).map(n => rank(n.rec, n.depth)).slice(0, 20)
-  const inTree = new Set(tree.map(n => n.rec.sid))
-  const rest = others.filter(r => !inTree.has(r.sid) && used(r))
-  // one bar for the sum: every session's use is on the all-models bar
-  const restPts = rest.reduce((sum, r) => sum + (f.sessions[r.sid]?.points.all ?? 0), 0)
-  const restUsd = rest.reduce((sum, r) => sum + usdOf(r), 0)
-  return { status, ranks, rest: { count: rest.length, points: restPts, usd: restUsd }, foot }
+/** `/budget status`: where this session stands, the sessions it shows, and where the week's points went. */
+function statusReply(v: View, extra: number, all: boolean): string {
+  const status = t.statusText(v, extra, mode !== 'enforce')
+  if (!figs || !rec) return status
+  const r = ranking(rec, others, figs, eff().blockPct, all)
+  const rest = r.rest ? t.restText(r.rest.count, r.rest.points, r.rest.usd) : ''
+  return [status, t.rankTable(r.rows), rest, t.footText(figs.bars.all)].filter(Boolean).join('\n\n')
 }
 
-/** `/budget status` as the command's reply: the same as the pane, in markdown. */
-function statusReply(p: BudgetPane, v: View, extra: number): string {
-  const rest = p.rest ? t.restText(p.rest.count, p.rest.points, p.rest.usd) : ''
-  return [t.statusText(v, extra, mode !== 'enforce'), t.rankTable(p.ranks), rest, p.foot].filter(Boolean).join('\n\n')
+/** The sessions this one started in the desktop app (and theirs), as lines under its row. */
+function bandLines(): BudgetLine[] {
+  if (!figs || !rec) return []
+  return ranking(rec, others, figs, eff().blockPct, false)
+    .rows.filter(r => r.depth > 0)
+    .map(r => ({ text: t.bandLine(r), isOver: r.isOver }))
 }
 
-/** Redraws the row, and the pane once shown, when what they say changed. */
+/** Redraws the band when what it says changed. */
 async function paint($: EngineInterface) {
   // no view (the budgets could not be read): no row, rather than one that says stopped
-  const row: BudgetRow | null = current ? { text: t.row(current, mode !== 'enforce'), isOver: current.over } : null
+  const row: BudgetRow | null = current ? { text: t.row(current, mode !== 'enforce'), isOver: current.over, under: bandLines() } : null
   const key = JSON.stringify(row)
-  if (key !== painted) {
-    painted = key
-    await update($, rowAtom, () => row)
-  }
-  const pane = paneShown ? paneData() : null
-  if (!pane) return
-  const paneKey = JSON.stringify(pane)
-  if (paneKey === panePainted) return
-  panePainted = paneKey
-  await update($, paneAtom, () => pane)
+  if (key === painted) return
+  painted = key
+  await update($, rowAtom, () => row)
 }
 
 export const register: Register = (on, options) => {
@@ -487,7 +439,7 @@ export const register: Register = (on, options) => {
       await $.command.register({
         name: 'budget',
         description: "This session's share of the plan's weekly limit",
-        argumentHint: '[status | status all | pane | 25% | +5% | reset | default 5% | help]',
+        argumentHint: '[status | status all | 25% | +5% | reset | default 5% | help]',
       })
     } catch {
       // the command is a way in, not what counts
@@ -628,7 +580,7 @@ export const register: Register = (on, options) => {
       // quiet where the reply says where the session stands; help, the default and a refusal do not
       const shows =
         cmd.kind === 'status' ||
-        (PERSON.has(e.origin.kind) && cmd.kind !== 'help' && cmd.kind !== 'pane' && !(cmd.kind === 'default' && cmd.value === 'show'))
+        (PERSON.has(e.origin.kind) && cmd.kind !== 'help' && !(cmd.kind === 'default' && cmd.value === 'show'))
       const before = await refresh($, true, shows)
       if (!rec) return { text: `${NAME} has not loaded in this session.` }
       if (!before || !figs) {
@@ -636,23 +588,7 @@ export const register: Register = (on, options) => {
       }
       const dry = mode !== 'enforce'
       if (cmd.kind === 'help') return { text: HELP }
-      if (cmd.kind === 'status' || cmd.kind === 'pane') {
-        paneAll = cmd.all === true
-        const pane = paneData()
-        if (!pane) return { text: t.statusText(before, rec.extra, dry) }
-        // the pane opens only when asked; once open, it shows what the last of the two asked for
-        if (cmd.kind === 'pane' || paneShown) {
-          await update($, paneAtom, () => pane)
-          paneShown = true
-          panePainted = JSON.stringify(pane)
-        }
-        if (cmd.kind === 'status') return { text: statusReply(pane, before, rec.extra) }
-        // a plain -p run has no surface to open a pane on
-        const surfaces = await $.session.surfaces().catch(() => [])
-        if (surfaces.length === 0) return { text: 'No pane here: this session has no screen to show one on.' }
-        void $.ui.open({ id: PANE, title: 'Session budget' }).catch(() => undefined)
-        return { text: t.paneText(paneAll) }
-      }
+      if (cmd.kind === 'status') return { text: statusReply(before, rec.extra, cmd.all === true) }
       if (cmd.kind === 'default' && cmd.value === 'show') return { text: t.defaultText(defaultPct, cfg, eff(), dry) }
       if (!PERSON.has(e.origin.kind)) {
         const what = cmd.kind === 'default' ? 'the default quota' : 'its budget'
@@ -683,7 +619,8 @@ export const register: Register = (on, options) => {
           .catch(() => false)
         lead = apply(cmd, rec, before, figs, { usdQuotas: !before.measured && !plan })
       }
-      const after = view(rec, figs, eff(), await $.clock.now())
+      // measured as `decide` measures it: with the session's earlier records
+      const after = view(rec, asOne(figs, rec, others), eff(), await $.clock.now())
       const wasStopped = rec.stopped
       rec.warned = after.level
       save($)
@@ -707,35 +644,28 @@ export const register: Register = (on, options) => {
     try {
       const row = await read($, rowAtom)
       if (!row || e.props.hasSurvey) return next(e)
-      const { Text } = $.ui.resolve(e)
-      return (
-        <Text dimColor={!row.isOver} color={row.isOver ? 'red' : undefined}>
-          {row.text}
+      const { Box, Text } = $.ui.resolve(e)
+      // this session's row wraps where the band is narrow; a line under it is cut at its end, name last
+      const line = (l: BudgetLine, isOwn = false) => (
+        <Text dimColor={!l.isOver} color={l.isOver ? 'red' : undefined} wrap={isOwn ? undefined : 'truncate-end'}>
+          {l.text}
         </Text>
+      )
+      const under = row.under ?? []
+      if (under.length === 0) return line(row, true)
+      // the lines under this session's row, as many as the band has room for; past them, how many more
+      const room = Math.max(0, Math.min(BAND_LINES, e.props.maxRows - 1))
+      const shown = under.length <= room ? under : under.slice(0, Math.max(0, room - 1))
+      const more = under.length - shown.length
+      return (
+        <Box flexDirection="column">
+          {line(row, true)}
+          {shown.map(l => line(l))}
+          {more > 0 && room > 0 ? line({ text: t.bandMore(more), isOver: false }) : null}
+        </Box>
       )
     } catch {
       return next(e)
     }
-  })
-
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
-    const pane = await read($, paneAtom)
-    if (!pane) return <Text dimColor>Run /budget pane to see this week's sessions.</Text>
-    return (
-      <Box flexDirection="column">
-        {pane.status.split('\n').map(line => (
-          <Text>{line || ' '}</Text>
-        ))}
-        <Text> </Text>
-        {pane.ranks.map(r => (
-          <Text bold={r.isSelf}>{t.rankLine(r)}</Text>
-        ))}
-        {pane.rest ? <Text> </Text> : null}
-        {pane.rest ? <Text>{t.restText(pane.rest.count, pane.rest.points, pane.rest.usd, t.PLAIN)}</Text> : null}
-        <Text> </Text>
-        <Text dimColor>{pane.foot}</Text>
-      </Box>
-    )
   })
 }

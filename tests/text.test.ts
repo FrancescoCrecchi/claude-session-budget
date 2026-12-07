@@ -129,7 +129,7 @@ describe('/budget status', () => {
     expect(t.footText({ value: null, shared: 0, elsewhere: 0 })).toBe('No reading of the plan this week yet.')
   })
 
-  test('the plain style, for the pane and the notices, has no markdown', () => {
+  test('the plain style, for the notices, has no markdown', () => {
     const { v } = at(12, 91)
     const plain = t.statusText(v, 0, true, t.PLAIN)
     expect(plain).not.toMatch(/\*\*|`/)
@@ -162,7 +162,7 @@ describe('labels', () => {
 
   test('a table cell escapes what markdown would read', () => {
     expect(t.escapeMd('a|b *c* _d_ `e` [f] <g> \\')).toBe('a\\|b \\*c\\* \\_d\\_ \\`e\\` \\[f\\] \\<g\\> \\\\')
-    expect(t.rankTable([{ label: 'api-server · ls | wc', points: 1, limit: 10, usd: 2, isSelf: false }])).toContain(
+    expect(t.rankTable([{ label: 'api-server · ls | wc', points: 1, limit: 10, usd: 2, isSelf: false, depth: 0, isOver: false }])).toContain(
       '| ●○○○○○○○○○ | api-server · ls \\| wc | 1% of 10% | $2.00 |',
     )
   })
@@ -236,10 +236,26 @@ describe('the line for the sessions left out', () => {
   })
 
   test('a session under another is marked by its depth', () => {
-    const r = { label: 'web-app · record the demo', points: 1, limit: 10, usd: 6, isSelf: false }
+    const r = { label: 'web-app · record the demo', points: 1, limit: 10, usd: 6, isSelf: false, depth: 0, isOver: false }
     expect(t.rankTable([{ ...r, depth: 2 }])).toContain('| · ↳ web-app · record the demo |')
-    expect(t.rankLine({ ...r, depth: 1 }).endsWith('↳ web-app · record the demo')).toBe(true)
-    expect(t.rankLine(r).endsWith('  web-app · record the demo')).toBe(true)
+    expect(t.rankTable([r])).toContain('| web-app · record the demo |')
+  })
+})
+
+describe('the band above the prompt', () => {
+  const r = { label: 'web-app · record the demo', points: 1.2, limit: 10, usd: 6, isSelf: false, depth: 1, isOver: false }
+
+  test('a session under this one: two spaces more per level, its meter, its name', () => {
+    expect(t.bandLine(r)).toBe('  ↳ ●○○○○○○○○○ 1.2% / 10% · web-app · record the demo')
+    expect(t.bandLine({ ...r, depth: 2 })).toBe('    ↳ ●○○○○○○○○○ 1.2% / 10% · web-app · record the demo')
+  })
+
+  test('one past its quota says so before its name', () => {
+    expect(t.bandLine({ ...r, points: 11, isOver: true })).toBe('  ↳ ●●●●●●●●●● 11% / 10% · over quota · web-app · record the demo')
+  })
+
+  test('the line for what the band leaves out', () => {
+    expect(t.bandMore(3)).toBe('  … 3 more: /budget status')
   })
 })
 

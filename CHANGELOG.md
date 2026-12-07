@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.0 (2026-12-07)
+
+### Changed
+
+- The band above the prompt shows, under this session's row, the sessions it
+  started in the desktop app and the ones they started, each with its share of
+  the week against its quota and its name. Up to six lines, fewer where the
+  band has less room, then how many more. A session past its quota is red.
+  Seeing them needs no command.
+- One desktop-app session is one line and one quota. A compaction's
+  continuation and a `/clear` start a new record with the same app id: the
+  records are added up, in the ranking and against the quota, and the new one
+  takes over the quota, the parent, the name and what was added this week.
+  Before, each new record started the quota over. A session already continued
+  when it gets this version may find itself over its quota: both records count
+  now.
+- The reserve given with `/budget +N%` counts once per app session.
+
+### Removed
+
+- The pane and `/budget pane`: the band shows the same sessions unasked.
+  `/budget status` and `/budget status all` stay, for the costs and the rest of
+  the computer's sessions.
+
 ## 0.3.1 (2026-12-04)
 
 ### Changed

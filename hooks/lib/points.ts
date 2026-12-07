@@ -235,16 +235,41 @@ export function figures(all: readonly Rec[], now: number, self?: Self): Figures 
   const week = latest?.week ?? null
   const recs = live.filter(r => r.week === week)
   const sessions: Record<string, SessionFig> = {}
-  const granted: Record<string, number> = {}
   for (const r of recs) {
     sessions[r.sid] = {
       points: { all: 0, fable: 0 },
       tail: { all: 0, fable: 0 },
       usd: { all: r.bars.all.usd, fable: r.bars.fable.usd },
     }
-    if (r.reserve && r.reserve.granted > 0) granted[r.sid] = r.reserve.granted
   }
   const bars = {} as Record<BarKey, BarFig>
   for (const key of BARS) bars[key] = barFigure(recs, key, sessions)
-  return { week, resetsAt: latest?.resetsAt ?? null, bars, sessions, granted }
+  return { week, resetsAt: latest?.resetsAt ?? null, bars, sessions, granted: grantedOnce(recs, self?.sid) }
+}
+
+/**
+ * The reserve given this week, once per desktop-app session: a later record of
+ * the session takes the earlier one's over (twins.ts), and both stay in the
+ * store. The most any of its records holds, under this session's id when it is
+ * one of them, else under the newest record's.
+ */
+function grantedOnce(recs: readonly Rec[], selfSid: string | undefined): Record<string, number> {
+  type Lead = { sid: string; at: number; granted: number; isSelf: boolean }
+  const by = new Map<string, Lead>()
+  for (const r of recs) {
+    const granted = r.reserve?.granted ?? 0
+    const key = r.host ?? `sid:${r.sid}`
+    const isSelf = r.sid === selfSid
+    const was = by.get(key)
+    const leads = !was || isSelf || (!was.isSelf && r.updatedAt > was.at)
+    by.set(key, {
+      sid: leads ? r.sid : (was?.sid ?? r.sid),
+      at: leads ? r.updatedAt : (was?.at ?? r.updatedAt),
+      granted: Math.max(was?.granted ?? 0, granted),
+      isSelf: isSelf || (was?.isSelf ?? false),
+    })
+  }
+  const out: Record<string, number> = {}
+  for (const lead of by.values()) if (lead.granted > 0) out[lead.sid] = lead.granted
+  return out
 }

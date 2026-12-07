@@ -1,12 +1,12 @@
 // What the person and the model read.
 //
 // The command's replies are markdown (the desktop app and the terminal draw
-// them so); the pane, the notices and what the model reads are plain text. The
-// same functions write both, through a Style.
+// them so); the band above the prompt, the notices and what the model reads
+// are plain text. The same functions write both, through a Style.
 
-import type { BudgetRank } from '../../types'
 import type { BarKey } from './record'
 import type { Config, View } from './quota'
+import type { Row } from './ranking'
 
 export type Style = { b: (s: string) => string; code: (s: string) => string }
 export const MD: Style = { b: s => `**${s}**`, code: s => '`' + s + '`' }
@@ -176,7 +176,7 @@ function under(depth = 0): string {
 }
 
 /** The ranking as a markdown table. */
-export function rankTable(ranks: readonly BudgetRank[]): string {
+export function rankTable(ranks: readonly Row[]): string {
   const rows = ranks.map(r => {
     const label = r.isSelf ? `**This session** · ${escapeMd(r.label)}` : under(r.depth) + escapeMd(r.label)
     return `| ${meter(r.points, r.limit)} | ${label} | ${num(r.points)}% of ${num(r.limit)}% | ${fmt(r.usd, 'usd')} |`
@@ -184,10 +184,18 @@ export function rankTable(ranks: readonly BudgetRank[]): string {
   return ['| | Session | Used | Cost |', '|---|---|---|---|', ...rows].join('\n')
 }
 
-/** The ranking as lines of plain text, for the pane. */
-export function rankLine(r: BudgetRank): string {
-  const label = r.isSelf ? `This session · ${r.label}` : under(r.depth) + r.label
-  return `${meter(r.points, r.limit)} ${`${num(r.points)}% of ${num(r.limit)}%`.padStart(10)}  ${fmt(r.usd, 'usd').padStart(8)}  ${label}`
+/**
+ * A session under this one, as a line under the row above the prompt: two
+ * spaces more per level, its share of the plan against its quota, its name.
+ */
+export function bandLine(r: Row): string {
+  const over = r.isOver ? ' · over quota' : ''
+  return `${'  '.repeat(Math.max(1, r.depth))}↳ ${meter(r.points, r.limit)} ${num(r.points)}% / ${num(r.limit)}%${over} · ${r.label}`
+}
+
+/** What the band leaves out past its rows: the sessions `/budget status` lists. */
+export function bandMore(count: number): string {
+  return `  … ${count} more: /budget status`
 }
 
 /**
@@ -198,12 +206,6 @@ export function restText(count: number, pts: number, usd: number, s: Style = MD)
   if (count === 0) return 'No other session on this computer used any of the week.'
   const which = count === 1 ? 'The 1 other session' : `The ${count} other sessions`
   return `${which} on this computer: ${num(pts)}% of the week, ${fmt(usd, 'usd')}. To list every session: ${s.code('/budget status all')}.`
-}
-
-/** `/budget pane`: what the pane shows, once open. */
-export function paneText(all: boolean): string {
-  const what = all ? 'every session on this computer' : 'what `/budget status` shows'
-  return `The pane beside the chat shows ${what}, and follows the figures every minute.`
 }
 
 /** Where the bar's points went this week. */

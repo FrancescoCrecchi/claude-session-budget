@@ -479,3 +479,97 @@ test('without a transcript a session keeps its folder and first message', async 
   expect(store[`s:${SID}`]).toMatchObject({ title: null })
 })
 
+
+/** An earlier record of this desktop-app session, as a compaction's continuation or a `/clear` leaves it. */
+function earlier(points: number, more: object = {}): Record<string, unknown> {
+  return {
+    's:sid-old-0001': {
+      ...other('sid-old-0001', '/work', 'plan the budget', points),
+      host: CHILD,
+      parent: PARENT,
+      title: 'Budget per session',
+      ...more,
+    },
+  }
+}
+
+test('a new record of the same app session goes on from the earlier one: one quota, one row', async ($, on) => {
+  const store = earlier(6, { extra: 5, warned: 1 })
+  const w = world(on, store, {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const old = store['s:sid-old-0001'] as { week: string; resetsAt: number }
+  expect(store[`s:${SID}`]).toMatchObject({ joined: true, parent: PARENT, title: 'Budget per session', extra: 5, warned: 1, week: old.week })
+  expect(w.logs.some(l => l.includes('joined sid-old-'))).toBe(true)
+
+  const status = async () => (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  const before = await status()
+  expect(before).toContain('**This session: 6% of its 15% quota.** It includes 5% added this week.')
+  // one row: the session, not one per record
+  expect(before.split('\n').filter(l => /^\| [●○]/.test(l))).toEqual(['| ●●●●○○○○○○ | **This session** · Budget per session | 6% of 15% | $70.00 |'])
+  expect(before).toContain('No other session on this computer used any of the week.')
+
+  // its first response reads the same week: what it took over stays
+  await runStep($)
+  expect(store[`s:${SID}`]).toMatchObject({ extra: 5, week: old.week })
+  const after = await status()
+  expect(after).toMatch(/\*\*This session: [\d.]+% of its 15% quota\.\*\*/)
+  expect(after.split('\n').filter(l => /^\| [●○]/.test(l))).toHaveLength(1)
+
+  // a reload takes nothing over twice
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ extra: 5 })
+})
+
+test('a continuation whose earlier record has no parent still reads it from its own first message', async ($, on) => {
+  // the earlier record was made before the mod read parents: a first message, no parent
+  const store = earlier(3, { parent: null })
+  const w = world(on, store, {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ joined: true, parent: null, head: '' })
+  await $.prompt.submit({ text: BRIEF, origin: SDK, wait: false })
+  expect(store[`s:${SID}`]).toMatchObject({ parent: PARENT })
+  expect(w.logs.join('\n')).toContain(`parent ${PARENT} (sdk)`)
+  // the row keeps the session's earliest first message
+  const all = (await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  expect(all).toContain('| **This session** · Budget per session |')
+})
+
+test('a record of an earlier version keeps its own week, and takes the quota over', async ($, on) => {
+  const store = { ...earlier(3, { quota: { unit: 'pct', value: 20 }, extra: 5 }), [`s:${SID}`]: { ...overQuota(2), host: CHILD, extra: 1 } }
+  world(on, store, {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ joined: true, quota: { unit: 'pct', value: 20 }, extra: 1 })
+  const text = (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  expect(text).toContain('of its 21% quota.** Set for this session, with 1% added this week.')
+})
+
+test('enforce: a quota raised past one record but not past both keeps the session stopped', { options: { mode: 'enforce' } }, async ($, on) => {
+  const w = world(on, earlier(12), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  // the earlier record alone is over the quota: the new one starts stopped
+  const submitted = await $.prompt.submit({ text: 'go on', origin: PERSON, wait: false })
+  expect(submitted.drop).toContain('This session has used its quota: 12% of 10%.')
+  const raised = await $.command.run({ command: 'budget', args: '+1%', origin: PERSON, presentation: PRESENTATION })
+  expect(raised.text).toContain('This session has used its quota: 12% of 11%.')
+  await w.clock.advance(1_000)
+  expect(w.logs.some(l => l.includes(' unblock '))).toBe(false)
+  expect(w.submitted).toEqual([])
+  const freed = await $.command.run({ command: 'budget', args: '+5%', origin: PERSON, presentation: PRESENTATION })
+  expect(freed.text).toContain('This session: 12% of its 16% quota.')
+  await w.clock.advance(1_000)
+  expect(w.submitted).toHaveLength(1)
+})
+
+test('outside the desktop app two records never count as one', async ($, on) => {
+  const store = earlier(12, { host: null })
+  world(on, store)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ joined: true, extra: 0, parent: null, title: null })
+  const status = async () => (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  expect(await status()).toContain('This session: not measured yet, its quota is 10%.')
+  // its first reading: the earlier record's 12 points stay that record's
+  await runStep($)
+  const text = await status()
+  expect(text).toContain('**This session: 0% of its 10% quota.**')
+  expect(text).toContain('The 1 other session on this computer: 12% of the week')
+})

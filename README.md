@@ -22,6 +22,19 @@ budget ●●●○○○○○○○ 3.1% / 10% · week ●●●●●●○�
 Past its quota, a session's row ends with ` · over quota, not stopped (dry run)`
 in dry run, and with ` · stopped` in enforce mode.
 
+In the desktop app, the sessions this one started show under its row, each
+against its own quota, and the ones they started one level further in:
+
+```
+budget ●●●○○○○○○○ 3.1% / 10% · week ●●●●●●○○○○ 55 / 90% · dry run
+  ↳ ●○○○○○○○○○ 1.2% / 10% · Fix the login form
+    ↳ ○○○○○○○○○○ 0.4% / 10% · Record the demo
+  ↳ ●●●●●●●●●● 11% / 10% · over quota · Write the tests
+```
+
+The band shows up to six of them, fewer where it has less room, then how many
+more there are. It follows the figures with each request here and every minute.
+
 `/budget status` answers like this, for a session over its quota in dry run:
 
 > **This session has used its quota: 10.2% of 10%.** Dry run: it goes on.
@@ -42,13 +55,10 @@ which the mod reads from the end of the session's transcript. A session without
 one (in the terminal, unless renamed) is named by its folder and the start of
 its first message, or of its task for a session another one started.
 
-`/budget pane` shows the same figures in a pane beside the chat, kept up to
-date every minute.
-
 In the desktop app, a session started from another one is linked to it. Once
 the mod has seen one such link, `/budget status` lists only this session and
 the sessions it started, and the ones they started, each under the session
-that started it. The other sessions get one line:
+that started it, as the band does. The other sessions get one line:
 
 > | | Session | Used | Cost |
 > |---|---|---|---|
@@ -60,6 +70,11 @@ that started it. The other sessions get one line:
 
 `/budget status all` lists every session, as above. Each session keeps its own
 quota: the sessions it started do not count toward it.
+
+One session in the desktop app is one line and one quota, however many times
+it was compacted into a continuation or cleared with `/clear`: each of those
+starts a new record, and the mod adds them up. The new record takes over the
+quota, and what was added to it this week.
 
 ## How it counts
 
@@ -101,7 +116,6 @@ in the plugin's settings once its figures look right to you.
 |---|---|
 | `/budget` or `/budget status` | This session's usage and quota, with the sessions it started in the desktop app |
 | `/budget status all` | The same, ranking every session on this computer this week |
-| `/budget pane` | Opens a pane beside the chat with the same figures, updated every minute. `/budget pane all` ranks every session |
 | `/budget 25%` | Sets this session's quota to 25% of the week |
 | `/budget +5%` | Adds 5 points for this week. With the week full, it takes them from the reserve |
 | `/budget reset` | Back to the default quota |
@@ -169,6 +183,9 @@ shared out after the fact. Specifically:
   one in the terminal, has no link. If the app changes that line, new sessions
   get none either, and `/budget status` lists every session again once the old
   links are gone.
+- **One session, one quota, only in the desktop app.** The app's id is what
+  tells that two records are one session. In the terminal there is none: a
+  `/clear` there starts a session with a quota of its own.
 - **Two accounts on one computer.** Sessions of two Claude accounts share the
   store. Each session counts the week of its own readings, so their figures mix
   only if both weeks reset within the same 10 minutes. Where Claude Code names

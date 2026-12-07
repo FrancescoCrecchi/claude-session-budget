@@ -1,4 +1,4 @@
-// The row above the prompt and the ranking pane, on the surfaces that draw them.
+// The band above the prompt, on the surfaces that draw it.
 import { expect, test } from 'claude-code/testing'
 
 import { other, overQuota, PERSON, PRESENTATION, runStep, SID, world } from './world'
@@ -9,13 +9,6 @@ const ROW = {
   plugin: 'session-budget',
   component: 'AbovePrompt',
   props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 85, scroll: { offset: 0, bodyRows: 1 }, view: {} },
-} as const
-
-const PANE = {
-  plugin: 'session-budget',
-  component: 'Pane',
-  requestId: 'budget',
-  props: { title: 'Session budget', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
 } as const
 
 test('the row shows the session against its quota and the week against the cap', async ($, on) => {
@@ -75,38 +68,22 @@ test("another session's /budget default reaches this one at the next 60 s refres
   await ui.unmount()
 })
 
-test('/budget status answers in the chat and opens no pane; /budget pane opens it with the ranking', async ($, on) => {
+test('/budget status answers in the chat and opens no pane', async ($, on) => {
   const w = world(on, { [`s:${SID}`]: overQuota(3) })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const status = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
   expect(status.text).toContain('| | Session | Used | Cost |\n|---|---|---|---|\n| ●●●○○○○○○○ | **This session** · work | 3% of 10% | $40.00 |')
   expect(w.opened).toEqual([])
-  const pane = await $.command.run({ command: 'budget', args: 'pane', origin: PERSON, presentation: PRESENTATION })
-  expect(pane.text).toBe('The pane beside the chat shows what `/budget status` shows, and follows the figures every minute.')
-  expect(w.opened).toEqual(['budget'])
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...PANE, surface } as never)
-    const mine = await ui.find({ type: 'Text', text: /work/ })
-    expect(mine?.text).toContain('3% of 10%')
-    expect(mine?.text).toContain('This session · work')
-    expect(await ui.find({ type: 'Text', text: /This session: 3% of its 10% quota\./ })).toBeTruthy()
-    // the pane draws plain text: no markdown shows through
-    expect(await ui.find({ type: 'Text', text: /\*\*|`/ })).toBeFalsy()
-    await ui.unmount()
-  }
 })
 
-test('the pane follows the figures after /budget pane opened it', async ($, on) => {
-  const store: Record<string, unknown> = { [`s:${SID}`]: overQuota(3) }
-  const w = world(on, store)
+test('/budget pane says the pane is gone, and where the sessions are now', async ($, on) => {
+  const w = world(on, { [`s:${SID}`]: overQuota(3) })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'budget', args: 'pane', origin: PERSON, presentation: PRESENTATION })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as never)
-  expect((await ui.find({ type: 'Text', text: /work/ }))?.text).toContain('3% of 10%')
-  store.default = { v: 1, pct: 5, at: 0 } // another session sets the default
-  await w.clock.advance(60_000)
-  expect((await ui.find({ type: 'Text', text: /work/ }))?.text).toContain('3% of 5%')
-  await ui.unmount()
+  for (const args of ['pane', 'pane all']) {
+    const r = await $.command.run({ command: 'budget', args, origin: PERSON, presentation: PRESENTATION })
+    expect(r.text).toContain('Not applied: there is no pane any more. The band above the prompt shows this session and the ones it started')
+  }
+  expect(w.opened).toEqual([])
 })
 
 /** This session, one it started, and one of its own. */
@@ -118,30 +95,96 @@ function linked(): Record<string, unknown> {
   }
 }
 
-test('the pane shows the sessions this one started, and the line for the rest, in plain text', async ($, on) => {
-  world(on, linked(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_me-1' } })
+const ME = { env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_me-1' } }
+
+test('the band shows the sessions this one started under its row, and no other', async ($, on) => {
+  world(on, linked(), {}, () => 500, true, ME)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'budget', args: 'pane', origin: PERSON, presentation: PRESENTATION })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as never)
-  expect((await ui.find({ type: 'Text', text: /fix the login form/ }))?.text).toContain('↳ api-server · fix the login form')
-  expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
-  expect((await ui.find({ type: 'Text', text: /other session/ }))?.text).toContain('To list every session: "/budget status all".')
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...ROW, surface } as never)
+    // the surface draws the tree it was given: a refused one rejects here
+    expect(await ui.drawn()).toMatchObject({ type: 'Box' })
+    const lines = await ui.findAll({ type: 'Text' })
+    expect(lines.map(l => l.text.replace(/[●○]+/g, '#'))).toEqual([
+      'budget # 0.7% / 10% · week # 24 / 90% · dry run',
+      '  ↳ # 1.2% / 10% · api-server · fix the login form',
+    ])
+    // the line under is cut at the band's width; this session's own row wraps, as it did
+    expect(lines[1]?.props.wrap).toBe('truncate-end')
+    expect(lines[0]?.props.wrap).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
+    await ui.unmount()
+  }
+})
+
+test('a session started from one this session started shows one level further in', async ($, on) => {
+  const store = linked()
+  store['s:sid-grand-0001'] = { ...other('sid-grand-0001', '/home/someone/web-app', 'record the demo', 1), host: 'local_grand-1', parent: 'local_kid-1' }
+  world(on, store, {}, () => 500, true, ME)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  expect((await ui.find({ type: 'Text', text: /record the demo/ }))?.text).toMatch(/^ {4}↳ [●○]{10} [\d.]+% \/ 10% · web-app · record the demo$/)
   await ui.unmount()
 })
 
-test('a pane opened by /budget pane all keeps every session at the next refresh', async ($, on) => {
-  const w = world(on, linked(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_me-1' } })
+test('a session over its quota is red, and says so', async ($, on) => {
+  const store = linked()
+  store['s:sid-kid-0001'] = { ...(store['s:sid-kid-0001'] as object), quota: { unit: 'pct', value: 1 } }
+  world(on, store, {}, () => 500, true, ME)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'budget', args: 'pane all', origin: PERSON, presentation: PRESENTATION })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as never)
-  expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeTruthy()
-  await w.clock.advance(60_000)
-  expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /↳/ })).toBeFalsy()
-  // and /budget status, with the pane open, takes it back to this session's own
-  await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
-  await w.clock.advance(60_000)
-  expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  const kid = await ui.find({ type: 'Text', text: /fix the login form/ })
+  expect(kid?.text).toContain('% / 1% · over quota · api-server · fix the login form')
+  expect(kid?.props.color).toBe('red')
+  // this session's own row is not
+  expect((await ui.find({ type: 'Text', text: /^budget/ }))?.props.color).toBeUndefined()
   await ui.unmount()
 })
 
+test('the band shows as many as it has room for, then how many more', async ($, on) => {
+  const store: Record<string, unknown> = { [`s:${SID}`]: { ...overQuota(2), host: 'local_me-1', parent: null } }
+  for (let i = 1; i <= 8; i++) {
+    const sid = `sid-kid-000${i}`
+    store[`s:${sid}`] = { ...other(sid, '/home/someone/api-server', `task ${i}`, 1), host: `local_kid-${i}`, parent: 'local_me-1' }
+  }
+  world(on, store, {}, () => 500, true, ME)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  // room for six lines under the row at most
+  let ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  let lines = (await ui.findAll({ type: 'Text' })).map(l => l.text)
+  expect(lines).toHaveLength(7)
+  expect(lines.filter(l => l.includes('↳'))).toHaveLength(5)
+  expect(lines[6]).toBe('  … 3 more: /budget status')
+  await ui.unmount()
+  // and fewer where the band has fewer rows
+  ui = await $.ui.mount({ ...ROW, props: { ...ROW.props, maxRows: 3 }, surface: 'desktop' } as never)
+  lines = (await ui.findAll({ type: 'Text' })).map(l => l.text)
+  expect(lines).toHaveLength(3)
+  expect(lines[2]).toBe('  … 7 more: /budget status')
+  await ui.unmount()
+})
+
+test('the band follows the sessions this one starts, at the next 60 s refresh', async ($, on) => {
+  const store: Record<string, unknown> = { [`s:${SID}`]: { ...overQuota(2), host: 'local_me-1', parent: null } }
+  const w = world(on, store, {}, () => 500, true, ME)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  expect(await ui.findAll({ type: 'Text' })).toHaveLength(1)
+  // a session it started counts its first requests
+  store['s:sid-kid-0001'] = { ...other('sid-kid-0001', '/home/someone/api-server', 'fix the login form', 3), host: 'local_kid-1', parent: 'local_me-1' }
+  await w.clock.advance(60_000)
+  expect((await ui.find({ type: 'Text', text: /fix the login form/ }))?.text).toContain('↳')
+  await ui.unmount()
+})
+
+test('/budget status all lists every session; the band keeps this one with its own', async ($, on) => {
+  world(on, linked(), {}, () => 500, true, ME)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const all = await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })
+  expect(all.text).toContain('draft the guide')
+  expect(all.text).not.toContain('↳')
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /fix the login form/ })).toBeTruthy()
+  await ui.unmount()
+})
