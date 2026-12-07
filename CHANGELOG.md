@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.4 (2026-12-07)
+
+### Changed
+
+- `/budget status all` keeps the tree: every session on this computer, each
+  with the ones it started under it, the tree that used more first. Before, it
+  listed them flat, and a session stood apart from the ones it started. This
+  session may now show under the one that started it.
+
 ## 0.4.3 (2026-12-07)
 
 ### Changed

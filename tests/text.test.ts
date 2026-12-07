@@ -251,7 +251,9 @@ describe('the line for the sessions left out', () => {
       // blanks at a cell's start would be taken for its padding: an unseen mark stands before them
       ` \u200b${B}${B}${B} └── web-app · record the demo `,
     ])
-    // every session listed, none under another: no tree
+    // listing every session, this one may stand under the one that started it
+    expect(t.rankTable([r, { ...r, isSelf: true, label: 'api-server', depth: 1 }]).split('\n')[3]).toContain('| └── **This session** · api-server |')
+    // none under another: no tree
     expect(t.rankTable([r])).toContain('| web-app · record the demo |')
   })
 })

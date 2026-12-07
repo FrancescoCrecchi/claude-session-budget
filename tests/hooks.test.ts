@@ -424,12 +424,19 @@ test('/budget status shows this session with the ones it started, and one line f
   expect(text).not.toContain('draft the guide')
 })
 
-test('/budget status all lists every session, as before', async ($, on) => {
+test('/budget status all lists every session, each with the ones it started under it', async ($, on) => {
   world(on, tree(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const text = (await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })).text ?? ''
-  for (const head of ['draft the guide', 'proofread', 'record the demo', 'write the tests']) expect(text).toContain(head)
-  expect(text).not.toMatch(/[├└│]/)
+  const rows = text.split('\n').filter(l => /\| [●○]{10} \|/.test(l))
+  expect(rows.map(r => r.split('|')[1]?.trim())).toEqual([
+    '**This session** · work',
+    '├── api-server · fix the login form',
+    '│\u2007\u2007 └── web-app · record the demo',
+    '└── api-server · write the tests',
+    'docs · draft the guide',
+    'docs · proofread',
+  ])
   expect(text).not.toContain('other sessions on this computer')
 })
 

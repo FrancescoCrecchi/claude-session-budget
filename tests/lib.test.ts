@@ -3,7 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { account, observeFable, type Step } from '../hooks/lib/account'
 import { apply, parseArgs } from '../hooks/lib/command'
-import { asHostId, briefTask, family, parentFrom, titleFrom, withoutBrief } from '../hooks/lib/lineage'
+import { asHostId, briefTask, family, forest, parentFrom, titleFrom, withoutBrief } from '../hooks/lib/lineage'
 import { figures, type Figures } from '../hooks/lib/points'
 import { dataDirFor } from '../hooks/lib/paths'
 import { DEFAULTS, view } from '../hooks/lib/quota'
@@ -563,6 +563,35 @@ describe('family', () => {
   test('outside the desktop app a session is alone', () => {
     expect(shape(family(n('me', null, null), [n('kid', 'local_k', null)], byPts))).toEqual(['0:me'])
   })
+
+  test('every session: a tree for each one that no other here started', () => {
+    const recs = [
+      n('kid', 'local_kid', 'local_top', 1),
+      n('top', 'local_top', null, 2),
+      n('grandkid', 'local_gk', 'local_kid', 4),
+      n('solo', 'local_solo', null, 9),
+      // its parent has no record here: a tree of its own
+      n('orphan', 'local_o', 'local_gone', 3),
+      n('terminal', null, null, 1),
+    ]
+    expect(forest(recs, byPts).map(shape)).toEqual([['0:solo'], ['0:orphan'], ['0:top', '1:kid', '2:grandkid'], ['0:terminal']])
+  })
+
+  test("every session: a session's records stay together, under its parent if any of them names one", () => {
+    const recs = [
+      // the record after a compaction read the parent; the one before it never did, and used more
+      n('kid-before', 'local_kid', null, 8),
+      n('kid-after', 'local_kid', 'local_top', 1),
+      n('top', 'local_top', null, 2),
+    ]
+    expect(forest(recs, byPts).map(shape)).toEqual([['0:top', '1:kid-after', '1:kid-before']])
+  })
+
+  test('every session: the sessions of a loop in the links are listed once, after the others', () => {
+    const recs = [n('a', 'local_a', 'local_b', 5), n('b', 'local_b', 'local_a', 1), n('own', 'local_own', 'local_own', 2), n('solo', 'local_solo', null, 1)]
+    expect(forest(recs, byPts).map(shape)).toEqual([['0:own'], ['0:solo'], ['0:a', '1:b']])
+    expect(forest([], byPts)).toEqual([])
+  })
 })
 
 describe('the title from the transcript', () => {
@@ -710,14 +739,38 @@ describe('one app session, several records', () => {
       [1, 'api-server · fix the login form', 3],
     ])
     expect(r.rest).toEqual({ count: 2, points: 4, usd: 40 })
-    // every session, one row each
+    // every session, one row each, the one this session started still under it; the tree that used more first
     const all = ranking(me, others, f, 10, true)
-    expect(all.rows.map(row => [row.label, row.points])).toEqual([
-      ['api-server · fix the login form', 3],
-      ['work', 3],
-      ['work', 1],
-      ['Budget per session', 1],
+    expect(all.rows.map(row => [row.depth, row.label, row.points])).toEqual([
+      [0, 'Budget per session', 1],
+      [1, 'api-server · fix the login form', 3],
+      [0, 'work', 3],
+      [0, 'work', 1],
     ])
     expect(all.rest).toBeNull()
+  })
+
+  test('listing every session, this one stands under the one that started it, kept though it used nothing', () => {
+    const me = rec('me', 'local_me', { title: 'Write the tests', parent: 'local_top' })
+    const others = [
+      rec('top', 'local_top', { title: 'Plan the release' }),
+      rec('kid', 'local_kid', { title: 'Record the demo', parent: 'local_me' }),
+      rec('idle', 'local_idle', { title: 'Nothing this week' }),
+      rec('idle-kid', 'local_idle_kid', { title: 'Nor this one', parent: 'local_idle' }),
+      rec('big', 'local_big', { title: 'Rewrite the billing' }),
+    ]
+    const all = ranking(me, others, figsOf({ me: [1, 0], kid: [2, 0], big: [5, 0] }), 10, true)
+    expect(all.rows.map(row => [row.depth, row.label, row.points, row.isSelf])).toEqual([
+      [0, 'Rewrite the billing', 5, false],
+      // 3 points under it, none its own
+      [0, 'Plan the release', 0, false],
+      [1, 'Write the tests', 1, true],
+      [2, 'Record the demo', 2, false],
+    ])
+    // `/budget status` starts at this session, as before
+    expect(ranking(me, others, figsOf({ me: [1, 0], kid: [2, 0], big: [5, 0] }), 10, false).rows.map(row => [row.depth, row.label])).toEqual([
+      [0, 'Write the tests'],
+      [1, 'Record the demo'],
+    ])
   })
 })

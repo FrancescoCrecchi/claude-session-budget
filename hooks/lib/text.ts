@@ -212,7 +212,8 @@ export function rankTable(ranks: readonly Row[]): string {
   const before = treePrefixes(ranks.map(r => r.depth), BLANK)
   const rows = ranks.map((r, i) => {
     const tree = before[i] ?? ''
-    const label = r.isSelf ? `**This session** · ${escapeMd(r.label)}` : (tree.startsWith(BLANK) ? GUARD : '') + tree + escapeMd(r.label)
+    // listing every session, this one may stand under the one that started it
+    const label = (tree.startsWith(BLANK) ? GUARD : '') + tree + (r.isSelf ? '**This session** · ' : '') + escapeMd(r.label)
     return `| ${label} | ${meter(r.points, r.limit)} | ${num(r.points)}% of ${num(r.limit)}% | ${fmt(r.usd, 'usd')} |`
   })
   return ['| Session | | Used | Cost |', '|---|---|---|---|', ...rows].join('\n')

@@ -188,8 +188,10 @@ test('/budget status all lists every session; the band keeps this one with its o
   world(on, linked(), {}, () => 500, true, ME)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const all = await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })
-  expect(all.text).toContain('draft the guide')
-  expect(all.text).not.toMatch(/[├└│]/)
+  expect(all.text).toContain('| docs · draft the guide |')
+  // every session, the one this session started still under it
+  expect(all.text).toContain('| **This session** · work |')
+  expect(all.text).toContain('| └── api-server · fix the login form |')
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /fix the login form/ })).toBeTruthy()

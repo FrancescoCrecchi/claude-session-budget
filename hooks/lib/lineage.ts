@@ -1,5 +1,6 @@
 // Which session started which, in the desktop app. `/budget status` shows a
-// session with the ones under it; no figure or decision reads it.
+// session with the ones under it, and the band above the prompt does; no
+// figure or decision reads it.
 //
 // A session's own id is the app's `local_…` id, from CLAUDE_CODE_HOST_SESSION_ID
 // (desktop only; the terminal and `claude -p` have none). The id of the session
@@ -53,6 +54,32 @@ export function withoutBrief(head: string): string {
 
 type Linked = { sid: string; host: string | null; parent: string | null }
 
+/** Walks the links among `pool`: a session's other records come with it, and no record is taken twice. */
+function walker<T extends Linked>(pool: readonly T[], order: (a: T, b: T) => number) {
+  const out: { rec: T; depth: number }[] = []
+  const used = new Set<string>()
+  const seen = new Set<string>()
+  const add = (r: T, depth: number) => {
+    used.add(r.sid)
+    out.push({ rec: r, depth })
+    if (r.host === null) return
+    for (const twin of pool.filter(o => !used.has(o.sid) && o.host === r.host)) {
+      used.add(twin.sid)
+      out.push({ rec: twin, depth })
+    }
+  }
+  const visit = (host: string | null, depth: number) => {
+    if (host === null || seen.has(host)) return
+    seen.add(host)
+    for (const kid of pool.filter(o => o.parent === host).sort(order)) {
+      if (used.has(kid.sid)) continue
+      add(kid, depth)
+      visit(kid.host, depth + 1)
+    }
+  }
+  return { out, used, add, visit }
+}
+
 /**
  * This session and the ones under it, in tree order: each session followed by
  * the ones it started, each set in `order`, and their depth (this session 0).
@@ -61,30 +88,40 @@ type Linked = { sid: string; host: string | null; parent: string | null }
  * links stops where it comes back.
  */
 export function family<T extends Linked>(self: T, others: readonly T[], order: (a: T, b: T) => number): { rec: T; depth: number }[] {
-  const out: { rec: T; depth: number }[] = []
-  const used = new Set<string>()
-  const seen = new Set<string>()
-  const add = (r: T, depth: number) => {
-    used.add(r.sid)
-    out.push({ rec: r, depth })
-    if (r.host === null) return
-    for (const twin of others.filter(o => !used.has(o.sid) && o.host === r.host)) {
-      used.add(twin.sid)
-      out.push({ rec: twin, depth })
-    }
+  const w = walker(others, order)
+  w.add(self, 0)
+  w.visit(self.host, 1)
+  return w.out
+}
+
+/**
+ * Every session, in tree order: one tree for each session that none of the
+ * others started, as `family` draws it. A session whose parent has no record
+ * here starts a tree of its own, and so does one outside the desktop app. A
+ * session counts as started by another when any of its records says so. The
+ * sessions of a loop in the links, which none of them starts, come last, the
+ * loop entered at its first in `order`.
+ */
+export function forest<T extends Linked>(recs: readonly T[], order: (a: T, b: T) => number): { rec: T; depth: number }[][] {
+  const w = walker(recs, order)
+  const hosts = new Set(recs.map(r => r.host))
+  const startedBy = (r: T) => (r.host === null ? r.parent : (recs.find(o => o.host === r.host && o.parent !== null)?.parent ?? null))
+  const isRoot = (r: T) => {
+    const parent = startedBy(r)
+    return parent === null || parent === r.host || !hosts.has(parent)
   }
-  const visit = (host: string | null, depth: number) => {
-    if (host === null || seen.has(host)) return
-    seen.add(host)
-    for (const kid of others.filter(o => o.parent === host).sort(order)) {
-      if (used.has(kid.sid)) continue
-      add(kid, depth)
-      visit(kid.host, depth + 1)
-    }
+  const trees: { rec: T; depth: number }[][] = []
+  const grow = (root: T) => {
+    if (w.used.has(root.sid)) return
+    const from = w.out.length
+    w.add(root, 0)
+    w.visit(root.host, 1)
+    trees.push(w.out.slice(from))
   }
-  add(self, 0)
-  visit(self.host, 1)
-  return out
+  const sorted = [...recs].sort(order)
+  for (const r of sorted) if (isRoot(r)) grow(r)
+  for (const r of sorted) grow(r)
+  return trees
 }
 
 /** How much of the transcript's end a session reads for its title at most. */

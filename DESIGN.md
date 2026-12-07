@@ -228,6 +228,13 @@ refused; a delivery entering a stopped session and stopping at its first step.
   cost. With no `parent` anywhere (the terminal, or before the app has linked
   any) it ranks every session, as before. `/budget status all` always does. The
   links change no figure or decision: each session keeps its own quota.
+  *(changed in 0.4.4)* Listing every session keeps the links too (`forest` in
+  `lineage.ts`): a tree for each session that none of the others started, the
+  tree that used more first, and under a session the ones it started, the
+  larger first. A session whose parent has no record starts a tree of its own.
+  The same rule keeps a session that used nothing only where one under it did,
+  so this session may show under the one that started it. 0.3.0 to 0.4.3
+  listed them flat, which lost the one thing the default view shows.
   *(changed in 0.4.0)* The ranking is built in `ranking.ts`, one line per app
   session, and the band above the prompt draws its lines below this session's.
   *(changed in 0.4.3)* The table's first column is the name, and the meter
@@ -283,8 +290,9 @@ own hook. Claude reads the note under the mod's name.
   desktop app both take). A column needs a font of one width. The terminal
   has one. The desktop app draws this session's row in a proportional font,
   but it drew 0.4.1's line under the row, the one that starts with `└── `, in
-  a font of one width (seen once, with one session under the row; that the
-  tree's marks are what selects that font is an inference). So the band's
+  a font of one width, and 0.4.2's the same, with its name whole and its
+  meter after it (one session under the row both times; that the tree's marks
+  are what selects that font is an inference). So the band's
   indentation and the blanks before the column are plain spaces. If the app
   draws those lines in its proportional font after all, the order holds and
   only the column is ragged. Not seen in the app yet: two levels, and the

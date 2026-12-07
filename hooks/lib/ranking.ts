@@ -2,7 +2,7 @@
 // the prompt. One line per desktop-app session (twins.ts), with what its
 // records used together.
 
-import { family, withoutBrief } from './lineage'
+import { family, forest, withoutBrief } from './lineage'
 import type { Figures } from './points'
 import type { Quota, Rec } from './record'
 import { cleanHead, cut } from './text'
@@ -16,7 +16,7 @@ export type Row = {
   limit: number
   usd: number
   isSelf: boolean
-  /** How far under this session it was started: 0 for this one (or any, listing every session), 1 for one it started. */
+  /** How far under its tree's first session it was started: 0 for this session, or for one no session listed started; 1 for one that one started. */
   depth: number
   /** At or past its quota in points. */
   isOver: boolean
@@ -51,36 +51,20 @@ function rowOf(recs: readonly Rec[], depth: number, me: Rec, figs: Figures, bloc
 
 const used = (r: Row) => r.usd > 0 || r.points > 0
 
-/**
- * This session with the ones it started (and theirs) in the desktop app, and
- * how much the rest used. Until the store holds a session started by another,
- * or with `all`, every session that used the week, the larger first.
- */
-export function ranking(me: Rec, others: readonly Rec[], figs: Figures, blockPct: number, all: boolean): Ranking {
-  const recs = [...others, me]
-  const bySession = new Map<string, Rec[]>()
-  for (const r of recs) bySession.set(sessionKey(r), [...(bySession.get(sessionKey(r)) ?? []), r])
-  const sessionPoints = (r: Rec) => pointsOf(summed(figs, bySession.get(sessionKey(r)) ?? [r]))
-
-  if (all || !recs.some(r => r.parent !== null)) {
-    const rows = [...bySession.values()]
-      .map(group => rowOf(group, 0, me, figs, blockPct))
-      .filter(r => used(r) || r.isSelf)
-      .sort((a, b) => b.points - a.points)
-      .slice(0, MAX_ROWS)
-    return { rows, rest: null }
-  }
-
-  // family() puts a session's records next to each other, at one depth
+/** One line per session: `family` and `forest` put a session's records next to each other, at one depth. */
+function folded(nodes: readonly { rec: Rec; depth: number }[]): { recs: Rec[]; depth: number }[] {
   const groups: { recs: Rec[]; depth: number }[] = []
-  for (const node of family(me, others, (a, b) => sessionPoints(b) - sessionPoints(a))) {
+  for (const node of nodes) {
     const last = groups[groups.length - 1]
     const first = last?.recs[0]
     if (last && first && node.rec.host !== null && first.host === node.rec.host && last.depth === node.depth) last.recs.push(node.rec)
     else groups.push({ recs: [node.rec], depth: node.depth })
   }
-  const tree = groups.map(g => rowOf(g.recs, g.depth, me, figs, blockPct))
-  // a session that used nothing this week stays only to hold one under it that did
+  return groups
+}
+
+/** A tree's lines without the sessions that used nothing this week: one stays only to hold one under it that did. */
+function kept(tree: readonly Row[]): Row[] {
   const keep = tree.map(() => false)
   for (let i = tree.length - 1; i >= 0; i--) {
     const row = tree[i]
@@ -89,9 +73,36 @@ export function ranking(me: Rec, others: readonly Rec[], figs: Figures, blockPct
     for (let j = i + 1; j < tree.length && (tree[j]?.depth ?? 0) > row.depth; j++) below ||= keep[j] === true
     keep[i] = row.isSelf || used(row) || below
   }
-  const rows = tree.filter((_, i) => keep[i]).slice(0, MAX_ROWS)
+  return tree.filter((_, i) => keep[i])
+}
 
-  const inTree = new Set(groups.flatMap(g => g.recs.map(r => r.sid)))
+/**
+ * This session with the ones it started (and theirs) in the desktop app, and
+ * how much the rest used. Until the store holds a session started by another,
+ * or with `all`, every session that used the week: each with the ones it
+ * started under it, the tree that used more first.
+ */
+export function ranking(me: Rec, others: readonly Rec[], figs: Figures, blockPct: number, all: boolean): Ranking {
+  const recs = [...others, me]
+  const bySession = new Map<string, Rec[]>()
+  for (const r of recs) bySession.set(sessionKey(r), [...(bySession.get(sessionKey(r)) ?? []), r])
+  const sessionPoints = (r: Rec) => pointsOf(summed(figs, bySession.get(sessionKey(r)) ?? [r]))
+  const larger = (a: Rec, b: Rec) => sessionPoints(b) - sessionPoints(a)
+  const rowsOf = (nodes: readonly { rec: Rec; depth: number }[]) => kept(folded(nodes).map(g => rowOf(g.recs, g.depth, me, figs, blockPct)))
+
+  if (all || !recs.some(r => r.parent !== null)) {
+    const trees = forest(recs, larger)
+      .map(rowsOf)
+      .filter(rows => rows.length > 0)
+      .map(rows => ({ rows, points: rows.reduce((sum, r) => sum + r.points, 0) }))
+      .sort((a, b) => b.points - a.points)
+    return { rows: trees.flatMap(tree => tree.rows).slice(0, MAX_ROWS), rest: null }
+  }
+
+  const nodes = family(me, others, larger)
+  const rows = rowsOf(nodes).slice(0, MAX_ROWS)
+
+  const inTree = new Set(nodes.map(n => n.rec.sid))
   const rest = [...bySession.values()]
     .map(group => group.filter(r => !inTree.has(r.sid)))
     .filter(group => group.length > 0)

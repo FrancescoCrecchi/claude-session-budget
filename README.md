@@ -70,8 +70,10 @@ that started it, as the band does. The other sessions get one line:
 >
 > The 3 other sessions on this computer: 6.8% of the week, $101.30. To list every session: `/budget status all`.
 
-`/budget status all` lists every session, as above. Each session keeps its own
-quota: the sessions it started do not count toward it.
+`/budget status all` lists every session on this computer the same way: each
+with the ones it started under it, the tree that used more first. This session
+may show under the one that started it. Each session keeps its own quota: the
+sessions it started do not count toward it.
 
 One session in the desktop app is one line and one quota, however many times
 it was compacted into a continuation or cleared with `/clear`: each of those
@@ -117,7 +119,7 @@ in the plugin's settings once its figures look right to you.
 | Command | What it does |
 |---|---|
 | `/budget` or `/budget status` | This session's usage and quota, with the sessions it started in the desktop app |
-| `/budget status all` | The same, ranking every session on this computer this week |
+| `/budget status all` | The same, for every session on this computer this week |
 | `/budget 25%` | Sets this session's quota to 25% of the week |
 | `/budget +5%` | Adds 5 points for this week. With the week full, it takes them from the reserve |
 | `/budget reset` | Back to the default quota |

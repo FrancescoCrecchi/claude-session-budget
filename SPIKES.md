@@ -192,8 +192,13 @@ at the next turn. The row is requested.
   and one session under it, two lines, leading spaces kept, both in the app's
   proportional font. With 0.4.1: the line under the row starts with `└── `
   and is drawn in a font of one width, the row above it still in the
-  proportional one. Not seen yet: a session two levels down, and 0.4.2's
-  column of meters to the right of the names.
+  proportional one. With 0.4.2: the line reads `└── <name>  ○○○○○○○○○○ 0% /
+  10%` in that font, the name whole (39 characters with its mark, so the band
+  gave at least 60 cells). Not seen yet: a session two levels down, and the
+  meters of two sessions in one column.
+- `/budget status all` on a copy of the real store, headless on 2.1.334 with
+  0.4.4: eight sessions in five trees, this session under the one that started
+  it (which used nothing this week) and the one it started under it.
 - Headless on 2.1.334, in a home of its own with a seeded store: a new session
   id with the app id of a seeded record logs `joined`, takes over its parent,
   title and the 5 points added this week, and `/budget status` shows the two as
