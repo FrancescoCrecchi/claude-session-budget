@@ -750,6 +750,23 @@ describe('one app session, several records', () => {
     expect(all.rest).toBeNull()
   })
 
+  test("a session's row shows its newest record's quota: the default after a reset, not the earlier record's", () => {
+    const me = rec('me', 'local_me')
+    // the earlier record: /budget 0.2%, then /budget +0.2%
+    const older = rec('older', 'local_kid', { parent: 'local_me', updatedAt: T0 - 9 * MIN, quota: { unit: 'pct', value: 0.2 }, extra: 0.2 })
+    // the new record took them over, then /budget reset
+    const newer = rec('newer', 'local_kid', { parent: 'local_me', joined: true })
+    const f = figsOf({ me: [2.2, 0], older: [0.2, 0], newer: [0.59, 0] })
+    const kid = (others: Rec[]) => ranking(me, others, f, 10, false).rows[1]
+    expect(kid([older, newer])).toMatchObject({ points: 0.79, limit: 10, isOver: false })
+    // which is what the session itself is held to
+    expect(view(newer, asOne(f, newer, [older, me]), DEFAULTS, T0)).toMatchObject({ pct: 0.79, limit: 10, over: false })
+    // a quota set in the new record, with what was added to it
+    expect(kid([older, { ...newer, quota: { unit: 'pct', value: 3 }, extra: 1 }])).toMatchObject({ limit: 4, isOver: false })
+    // a record that has not joined the earlier one yet shows the earlier one's quota
+    expect(kid([older, { ...newer, joined: false }])).toMatchObject({ limit: 0.2, isOver: true })
+  })
+
   test('listing every session, this one stands under the one that started it, kept though it used nothing', () => {
     const me = rec('me', 'local_me', { title: 'Write the tests', parent: 'local_top' })
     const others = [

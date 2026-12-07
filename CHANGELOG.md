@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.10 (2026-12-07)
+
+### Fixed
+
+- A session that has several records (a compaction or a `/clear` in the
+  desktop app starts a new one) was shown against the quota of an earlier
+  record once `/budget reset` had been typed in its newest one: its line
+  under the session that started it read `0.79% / 0.2% · over quota`, in
+  red, while the session ran under the default 10%. So did its row in
+  `/budget status`, its own included, under a header that had the right
+  quota. The line and the row now show the newest record's quota, which is
+  what the session is held to.
+
+Only what was drawn was wrong: no session was stopped or freed by it.
+
 ## 0.4.9 (2026-12-07)
 
 ### Changed

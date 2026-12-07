@@ -196,7 +196,15 @@ at the next turn. The row is requested.
   10%` in that font, the name whole (39 characters with its mark, so the band
   gave at least 60 cells). With 0.4.8: two sessions under a row, their names
   whole and their meters in one column, every line in a font of one width.
-  Not seen yet: a session two levels down.
+  With 0.4.9: four sessions under a row on two levels, the two a session
+  started drawn `│   ├── ` and `│   └── ` under its `├── `, all the meters in
+  one column, and the line of a session over its quota in red, ending
+  ` · over quota`.
+- That band read `0.79% / 0.2% · over quota` for a session held to 10% and
+  running: `/budget 0.2%` had been typed in its earlier record and
+  `/budget reset` in its newer one, and the ranking read the earlier one's
+  quota where the newer had none. Fixed in 0.4.10; the tests have the case
+  in the figures, in `/budget status` and in the band.
 - `/budget status all` on a copy of the real store, headless on 2.1.334 with
   0.4.4: eight sessions in five trees, this session under the one that started
   it (which used nothing this week) and the one it started under it.
@@ -231,7 +239,7 @@ at the next turn. The row is requested.
   session stops at the ninth, the bar never moving.
 - Seen in the desktop app's band with 0.4.8: `◑` and `◕` are drawn, one cell
   each, a meter with one as wide as a meter without. 0.4.9 draws full dots
-  and empty ones only (the person's call).
+  and empty ones only (the person's call), seen in the band the same day.
 
 ## Versions
 

@@ -36,8 +36,9 @@ function rowOf(recs: readonly Rec[], depth: number, me: Rec, figs: Figures, bloc
   const lead = isSelf ? me : (newest(recs) ?? me)
   const sum = summed(figs, recs)
   const points = pointsOf(sum)
-  // the session's own quota, kept by its newest record that has one
-  const quota: Quota | null = lead.quota ?? newest(recs.filter(r => r.quota !== null))?.quota ?? null
+  // the session's quota is its newest record's: it took the earlier one's over when it joined it (twins.ts), and
+  // none since then is the default, after a `/budget reset`. Until it has joined, the newest record that has one
+  const quota: Quota | null = lead.joined ? lead.quota : (lead.quota ?? newest(recs.filter(r => r.quota !== null))?.quota ?? null)
   const limit = (quota?.unit === 'pct' ? quota.value : blockPct) + (quota?.unit === 'usd' ? 0 : lead.extra)
   const folder = lead.cwd.split('/').filter(Boolean).pop() || lead.sid.slice(0, 8)
   const title = lead.title ?? newest(recs.filter(r => r.title !== null))?.title ?? null

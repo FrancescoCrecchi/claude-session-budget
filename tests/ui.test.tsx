@@ -1,7 +1,7 @@
 // The band above the prompt, on the surfaces that draw it.
 import { expect, test } from 'claude-code/testing'
 
-import { DOT, other, overQuota, PERSON, PRESENTATION, runStep, SID, world } from './world'
+import { DOT, other, overQuota, PERSON, PRESENTATION, runStep, SID, T0, world } from './world'
 
 const ROW_TEXT = /^session budget/
 
@@ -145,6 +145,27 @@ test('a session over its quota is red, and says so', async ($, on) => {
   expect(kid?.props.color).toBe('red')
   // this session's own row is not
   expect((await ui.find({ type: 'Text', text: /^session budget/ }))?.props.color).toBeUndefined()
+  await ui.unmount()
+})
+
+test("a session reset to the default in a later record shows against the default, not its earlier record's quota", async ($, on) => {
+  const store = linked()
+  // the earlier record of the session this one started: a quota of 1%, used three times over
+  store['s:sid-kid-0001'] = { ...(store['s:sid-kid-0001'] as object), quota: { unit: 'pct', value: 1 } }
+  // its new record took the quota over, then the person typed /budget reset there
+  store['s:sid-kid-0002'] = {
+    ...other('sid-kid-0002', '/home/someone/api-server', 'go on', 1),
+    host: 'local_kid-1',
+    parent: 'local_me-1',
+    joined: true,
+    updatedAt: T0 - 60_000,
+  }
+  world(on, store, {}, () => 500, true, ME)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  const kid = await ui.find({ type: 'Text', text: /fix the login form/ })
+  expect(kid?.text).toMatch(new RegExp(`^└── api-server · fix the login form  ${DOT}{10} [\\d.]+% / 10%$`))
+  expect(kid?.props.color).toBeUndefined()
   await ui.unmount()
 })
 

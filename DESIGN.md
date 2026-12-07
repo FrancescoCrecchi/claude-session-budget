@@ -154,6 +154,13 @@ quota, extra, reserve, warned, weekWarned, stopped, account, host, parent, title
   notes-folder line again; the ranking names the session by its earliest. Without the week its first reading would empty them
   (`rollWeek`), and a record that already has a week keeps its own. The reserve
   is counted once per `host` in `figures`, the most any of its records holds.
+  The earlier record keeps what it held, so the session's quota is read from
+  its newest record alone once that one has joined: none there is the default
+  (a `/budget reset` typed after the takeover), not a reason to look further
+  back. The ranking did look until 0.4.10, and drew a session reset to 10%
+  against the 0.2% of its earlier record, over quota and red, while `view`
+  held it to 10%. A record that has not joined yet still shows the earlier
+  one's quota.
   A record without a `host` (the terminal) is never joined to another. A
   `claude` started from a shell inside a desktop session inherits that
   session's `CLAUDE_CODE_HOST_SESSION_ID`, so it counts as that session.
@@ -315,7 +322,7 @@ own hook. Claude reads the note under the mod's name.
   indentation and the blanks before the column are plain spaces. If the app
   draws those lines in its proportional font after all, the order holds and
   only the column is ragged. Seen in the app with 0.4.8: two sessions under a
-  row, their meters in one column. Not seen yet: two levels. Widths are counted in characters: a name with a character two cells
+  row, their meters in one column. With 0.4.9: a session two levels down, its meter in the same column. Widths are counted in characters: a name with a character two cells
   wide moves its own line's meter. In `/budget status` the same marks stand
   before the names in a table, whose font is proportional and whose cells
   fold plain spaces: there the indentation under a level is U+2007 (a blank

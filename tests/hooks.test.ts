@@ -606,6 +606,25 @@ test('a record of an earlier version keeps its own week, and takes the quota ove
   expect(text).toContain('of its 21% quota.** Set for this session, with 1% added this week.')
 })
 
+test("/budget reset in a new record is not undone by the earlier record's quota, in the header or in the row", async ($, on) => {
+  const store = earlier(6, { quota: { unit: 'pct', value: 20 }, extra: 5 })
+  world(on, store, {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const status = async () => (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  const rows = (text: string) => text.split('\n').filter(l => METER_CELL.test(l))
+  // the new record took the quota over, with what was added to it
+  const before = await status()
+  expect(before).toContain('**This session: 6% of its 25% quota.**')
+  expect(rows(before)).toEqual(['| **This session** · Budget per session | ●●○○○○○○○○ | 6% of 25% | $70.00 |'])
+  await $.command.run({ command: 'budget', args: 'reset', origin: PERSON, presentation: PRESENTATION })
+  expect(store[`s:${SID}`]).toMatchObject({ quota: null, extra: 0 })
+  // the earlier record still holds 20%: the session's quota is the default all the same
+  expect(store['s:sid-old-0001']).toMatchObject({ quota: { unit: 'pct', value: 20 } })
+  const after = await status()
+  expect(after).toContain('**This session: 6% of its 10% quota.**')
+  expect(rows(after)).toEqual(['| **This session** · Budget per session | ●●●●●●○○○○ | 6% of 10% | $70.00 |'])
+})
+
 test('enforce: a quota raised past one record but not past both keeps the session stopped', { options: { mode: 'enforce' } }, async ($, on) => {
   const w = world(on, earlier(12), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
