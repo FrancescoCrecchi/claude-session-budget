@@ -212,8 +212,8 @@ at the next turn. The row is requested.
 - Live in the desktop app on 2026-12-07, 0.4.7 in enforce mode: a session
   given `/budget 0.2%` ran rounds of two subagents that read files. Its log
   has `warn 0.1/0.2pct`, two minutes later the bar's move from 13 to 14 and
-  `warn 0.2/0.2pct` (0.18, at that version's one decimal), then `block
-  0.2/0.2pct` 13 s after. The next request of each running subagent was not
+  `warn 0.2/0.2pct` (between 0.18 and 0.2: that version wrote one decimal),
+  then `block 0.2/0.2pct` 13 s after. The next request of each running subagent was not
   sent (`refuse subagent`, four times each: the app asked each for its report
   again) and the main loop's turn ended (`refuse step`). The two sessions it
   had started kept their own quota, and one answered a message while it was
