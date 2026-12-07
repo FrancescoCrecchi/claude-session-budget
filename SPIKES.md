@@ -194,8 +194,9 @@ at the next turn. The row is requested.
   and is drawn in a font of one width, the row above it still in the
   proportional one. With 0.4.2: the line reads `└── <name>  ○○○○○○○○○○ 0% /
   10%` in that font, the name whole (39 characters with its mark, so the band
-  gave at least 60 cells). Not seen yet: a session two levels down, and the
-  meters of two sessions in one column.
+  gave at least 60 cells). With 0.4.8: two sessions under a row, their names
+  whole and their meters in one column, every line in a font of one width.
+  Not seen yet: a session two levels down.
 - `/budget status all` on a copy of the real store, headless on 2.1.334 with
   0.4.4: eight sessions in five trees, this session under the one that started
   it (which used nothing this week) and the one it started under it.
@@ -226,9 +227,11 @@ at the next turn. The row is requested.
   reached its quota later than its own cost says.
 - In the tests (0.4.8, `tests/ui.test.tsx`): under a quota of 0.2%, with
   requests worth 0.024 points, the row is redrawn at each request, a
-  subagent's too, with no timer in between, by quarters of a dot, and the
+  subagent's too, with no timer in between, and the
   session stops at the ninth, the bar never moving.
-- Not seen: `◔`, `◑` and `◕` in the desktop app's band.
+- Seen in the desktop app's band with 0.4.8: `◑` and `◕` are drawn, one cell
+  each, a meter with one as wide as a meter without. 0.4.9 draws full dots
+  and empty ones only (the person's call).
 
 ## Versions
 

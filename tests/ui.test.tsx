@@ -39,7 +39,7 @@ test('enforce: the row says the session is stopped', { options: { mode: 'enforce
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   const row = await ui.find({ type: 'Text', text: ROW_TEXT })
-  expect(row?.text).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●◑○○○○○○ 32 / 90% · stopped')
+  expect(row?.text).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●●○○○○○○ 32 / 90% · stopped')
   await ui.unmount()
 })
 
@@ -59,7 +59,7 @@ test("another session's /budget default reaches this one at the next 60 s refres
 
   store.default = { v: 1, pct: 2, at: 0 }
   await w.clock.advance(60_000)
-  expect((await ui.find({ type: 'Text', text: ROW_TEXT }))?.text).toContain('3% / 2% · weekly budget ●●◑○○○○○○○ 23 / 90% · over quota, not stopped (dry run)')
+  expect((await ui.find({ type: 'Text', text: ROW_TEXT }))?.text).toContain('3% / 2% · weekly budget ●●●○○○○○○○ 23 / 90% · over quota, not stopped (dry run)')
 
   // a value no session can use is ignored
   store.default = { v: 1, pct: 0, at: 0 }
@@ -200,7 +200,7 @@ test('/budget status all lists every session; the band keeps this one with its o
   await ui.unmount()
 })
 
-test("enforce: a quota under a point fills by quarters of a dot at each request and stops the session, the week's bar not moving", { options: { mode: 'enforce' } }, async ($, on) => {
+test("enforce: a quota under a point fills at each request and stops the session, the week's bar not moving", { options: { mode: 'enforce' } }, async ($, on) => {
   // another session shared four points at $12.50 each: the week has a rate, so this session's cost counts before the bar moves
   let cost = 0
   const w = world(on, { 's:sid-bbbb-0002': other('sid-bbbb-0002', '/home/someone/api-server', 'fix the login form', 4) }, {}, () => cost)
@@ -216,14 +216,14 @@ test("enforce: a quota under a point fills by quarters of a dot at each request 
     drawn.push((await row()).split(' · ')[0] ?? '')
   }
   expect(drawn).toEqual([
-    'session budget ●◔○○○○○○○○ 0.02% / 0.2%',
-    'session budget ●●◑○○○○○○○ 0.05% / 0.2%',
-    'session budget ●●●◑○○○○○○ 0.07% / 0.2%',
-    'session budget ●●●●◕○○○○○ 0.1% / 0.2%',
+    'session budget ●○○○○○○○○○ 0.02% / 0.2%',
+    'session budget ●●○○○○○○○○ 0.05% / 0.2%',
+    'session budget ●●●●○○○○○○ 0.07% / 0.2%',
+    'session budget ●●●●●○○○○○ 0.1% / 0.2%',
     'session budget ●●●●●●○○○○ 0.12% / 0.2%',
-    'session budget ●●●●●●●◔○○ 0.14% / 0.2%',
-    'session budget ●●●●●●●●◑○ 0.17% / 0.2%',
-    'session budget ●●●●●●●●●◑ 0.19% / 0.2%',
+    'session budget ●●●●●●●○○○ 0.14% / 0.2%',
+    'session budget ●●●●●●●●○○ 0.17% / 0.2%',
+    'session budget ●●●●●●●●●● 0.19% / 0.2%',
     'session budget ●●●●●●●●●● 0.22% / 0.2%',
   ])
   expect((await row()).endsWith(' · stopped')).toBe(true)

@@ -31,25 +31,20 @@ function points(x: number): string {
   return `${num(x)} ${num(x) === '1' ? 'point' : 'points'}`
 }
 
-/** The dot being filled: a quarter, a half, three quarters. */
-const PARTIAL = ['◔', '◑', '◕'] as const
 /** Every character a meter is drawn with. */
-export const METER = '●◕◑◔○'
+export const METER = '●○'
 
 /**
- * The share used, as dots: ●●◑○○○○○○○. The dot being filled shows by
- * quarters, so a meter of ten moves forty times on its way. All of them are
- * full only once the limit is reached: just under it the last stays at ◕.
- * ● and ○ are seen in the desktop app's font; ◔ ◑ ◕ are not checked there.
+ * The share used, as dots: ●●○○○○○○○○. A dot is full from half of its tenth.
+ * What is under a dot is in the figure beside the meter, which has the
+ * decimals: 0.4.8 drew the dot being filled by quarters (◔ ◑ ◕) and 0.4.9
+ * took them out again.
  */
 export function meter(used: number, limit: number, width = 10): string {
   const share = limit <= 0 ? 1 : used / limit
   const ratio = Number.isFinite(share) ? Math.min(1, Math.max(0, share)) : 0
-  const steps = width * 4
-  const quarters = ratio >= 1 ? steps : Math.min(steps - 1, Math.round(ratio * steps))
-  const full = Math.floor(quarters / 4)
-  const part = PARTIAL[(quarters % 4) - 1] ?? ''
-  return '●'.repeat(full) + part + '○'.repeat(width - full - (part ? 1 : 0))
+  const filled = Math.round(ratio * width)
+  return '●'.repeat(filled) + '○'.repeat(width - filled)
 }
 
 export function barLabel(bar: BarKey): string {

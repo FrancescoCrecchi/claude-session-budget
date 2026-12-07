@@ -179,27 +179,21 @@ describe('labels', () => {
 describe('the meter and the figures', () => {
   const under = (points: number, limit: number) => t.bandTail({ label: 'x', points, limit, usd: 0, isSelf: false, depth: 1, isOver: points >= limit })
 
-  test('the dot being filled shows by quarters, and a figure under one point has two decimals', () => {
-    expect(under(0.03, 0.2)).toBe('●◑○○○○○○○○ 0.03% / 0.2%')
+  test('the dots are full or empty, and a figure under one point has two decimals', () => {
+    expect(under(0.03, 0.2)).toBe('●●○○○○○○○○ 0.03% / 0.2%')
     expect(under(0.18, 0.2)).toBe('●●●●●●●●●○ 0.18% / 0.2%')
-    expect(under(0.3, 10)).toBe('◔○○○○○○○○○ 0.3% / 10%')
-    expect(under(1.4, 10)).toBe('●◑○○○○○○○○ 1.4% / 10%')
+    expect(under(0.3, 10)).toBe('○○○○○○○○○○ 0.3% / 10%')
+    expect(under(1.4, 10)).toBe('●○○○○○○○○○ 1.4% / 10%')
   })
 
-  test('a dot fills at a quarter, a half, three quarters, to the nearest', () => {
+  test('a dot is full from half of its tenth', () => {
     expect(t.meter(0, 10)).toBe('○○○○○○○○○○')
-    expect(t.meter(0.1, 10)).toBe('○○○○○○○○○○')
-    expect(t.meter(0.15, 10)).toBe('◔○○○○○○○○○')
-    expect(t.meter(0.5, 10)).toBe('◑○○○○○○○○○')
-    expect(t.meter(0.8, 10)).toBe('◕○○○○○○○○○')
+    expect(t.meter(0.4, 10)).toBe('○○○○○○○○○○')
+    expect(t.meter(0.6, 10)).toBe('●○○○○○○○○○')
     expect(t.meter(1, 10)).toBe('●○○○○○○○○○')
-    expect(t.meter(5.5, 10)).toBe('●●●●●◑○○○○')
-  })
-
-  test('every dot is full only once the limit is reached', () => {
-    expect(t.meter(9.99, 10)).toBe('●●●●●●●●●◕')
-    expect(t.meter(0.199, 0.2)).toBe('●●●●●●●●●◕')
-    expect(t.meter(10, 10)).toBe('●●●●●●●●●●')
+    expect(t.meter(5.6, 10)).toBe('●●●●●●○○○○')
+    expect(t.meter(9.4, 10)).toBe('●●●●●●●●●○')
+    expect(t.meter(9.6, 10)).toBe('●●●●●●●●●●')
     expect(t.meter(12, 10)).toBe('●●●●●●●●●●')
     // a quota of nothing is reached at once
     expect(t.meter(0, 0)).toBe('●●●●●●●●●●')
@@ -222,8 +216,8 @@ describe('the meter and the figures', () => {
 describe('the row above the prompt', () => {
   test('dry run: over quota, not stopped; enforce: stopped', () => {
     const { v: over } = at(12, 40)
-    expect(t.row(over, true)).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●●◑○○○○○ 40 / 90% · over quota, not stopped (dry run)')
-    expect(t.row(over, false)).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●●◑○○○○○ 40 / 90% · stopped')
+    expect(t.row(over, true)).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●●○○○○○○ 40 / 90% · over quota, not stopped (dry run)')
+    expect(t.row(over, false)).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●●○○○○○○ 40 / 90% · stopped')
     const { v: full } = at(1, 91)
     expect(t.row(full, true).endsWith('· week full, not stopped (dry run)')).toBe(true)
     const { v: fine } = at(3, 40)
@@ -332,7 +326,7 @@ describe('the band above the prompt', () => {
   const r = { label: 'web-app · record the demo', points: 1.2, limit: 10, usd: 6, isSelf: false, depth: 1, isOver: false }
 
   test('to the right of a session under this one: its meter against its quota', () => {
-    expect(t.bandTail(r)).toBe('●◔○○○○○○○○ 1.2% / 10%')
+    expect(t.bandTail(r)).toBe('●○○○○○○○○○ 1.2% / 10%')
   })
 
   test('one past its quota says so at the end', () => {
@@ -345,13 +339,13 @@ describe('the band above the prompt', () => {
 
   test('the names come first, after the tree, and the meters stand in one column', () => {
     const lines = [
-      { depth: 1, label: 'Fix the login form', tail: '●◔○○○○○○○○ 1.2% / 10%' },
-      { depth: 2, label: 'Record the demo', tail: '◑○○○○○○○○○ 0.4% / 10%' },
+      { depth: 1, label: 'Fix the login form', tail: '●○○○○○○○○○ 1.2% / 10%' },
+      { depth: 2, label: 'Record the demo', tail: '○○○○○○○○○○ 0.4% / 10%' },
       { depth: 1, label: 'Write the tests', tail: '●●●●●●●●●● 11% / 10% · over quota' },
     ]
     expect(t.bandTree(lines, 85)).toEqual([
-      '├── Fix the login form   ●◔○○○○○○○○ 1.2% / 10%',
-      '│   └── Record the demo  ◑○○○○○○○○○ 0.4% / 10%',
+      '├── Fix the login form   ●○○○○○○○○○ 1.2% / 10%',
+      '│   └── Record the demo  ○○○○○○○○○○ 0.4% / 10%',
       '└── Write the tests      ●●●●●●●●●● 11% / 10% · over quota',
     ])
   })
@@ -360,46 +354,46 @@ describe('the band above the prompt', () => {
     const long = 'Rewrite the whole billing service from the ground up, twice'
     const [first, second] = t.bandTree(
       [
-        { depth: 1, label: long, tail: '●◔○○○○○○○○ 1.2% / 10%' },
-        { depth: 1, label: 'Short', tail: '◑○○○○○○○○○ 0.4% / 10%' },
+        { depth: 1, label: long, tail: '●○○○○○○○○○ 1.2% / 10%' },
+        { depth: 1, label: 'Short', tail: '○○○○○○○○○○ 0.4% / 10%' },
       ],
       200,
     )
     // 48 cells for the tree and the name; the cut leaves no blank before its mark
-    expect(first).toBe('├── Rewrite the whole billing service from the…   ●◔○○○○○○○○ 1.2% / 10%')
-    expect(second?.indexOf('◑○○○○○○○○○')).toBe(first?.indexOf('●◔○○○○○○○○'))
+    expect(first).toBe('├── Rewrite the whole billing service from the…   ●○○○○○○○○○ 1.2% / 10%')
+    expect(second?.indexOf('○○○○○○○○○○')).toBe(first?.indexOf('●○○○○○○○○○'))
     expect(second?.startsWith('└── Short ')).toBe(true)
   })
 
   test('in a narrow band the names give way to the meters, down to a few characters', () => {
     const lines = [
-      { depth: 1, label: 'Fix the login form in the admin pages', tail: '●◔○○○○○○○○ 1.2% / 10%' },
+      { depth: 1, label: 'Fix the login form in the admin pages', tail: '●○○○○○○○○○ 1.2% / 10%' },
       { depth: 1, label: 'Write the tests', tail: '●●●●●●●●●● 11% / 10% · over quota' },
     ]
     // 60 cells: the longest tail takes 33 and the gap 2, so the names get 25
     const fitted = t.bandTree(lines, 60)
     expect(fitted).toEqual([
-      '├── Fix the login form i…  ●◔○○○○○○○○ 1.2% / 10%',
+      '├── Fix the login form i…  ●○○○○○○○○○ 1.2% / 10%',
       '└── Write the tests        ●●●●●●●●●● 11% / 10% · over quota',
     ])
     expect(Math.max(...fitted.map(l => [...l].length))).toBe(60)
     // narrower than the meters need: the names keep 16 cells, and the line is cut at its end by who draws it
-    expect(t.bandTree(lines, 30)[0]).toBe('├── Fix the log…  ●◔○○○○○○○○ 1.2% / 10%')
+    expect(t.bandTree(lines, 30)[0]).toBe('├── Fix the log…  ●○○○○○○○○○ 1.2% / 10%')
     // a surface that gives no width leaves the names whole
-    expect(t.bandTree(lines, 0)[0]).toBe('├── Fix the login form in the admin pages  ●◔○○○○○○○○ 1.2% / 10%')
-    expect(t.bandTree(lines, Number.NaN)[0]).toBe('├── Fix the login form in the admin pages  ●◔○○○○○○○○ 1.2% / 10%')
+    expect(t.bandTree(lines, 0)[0]).toBe('├── Fix the login form in the admin pages  ●○○○○○○○○○ 1.2% / 10%')
+    expect(t.bandTree(lines, Number.NaN)[0]).toBe('├── Fix the login form in the admin pages  ●○○○○○○○○○ 1.2% / 10%')
   })
 
   test('the line for the rest is its text alone, and does not move the column', () => {
     expect(
       t.bandTree(
         [
-          { depth: 1, label: 'Short', tail: '◑○○○○○○○○○ 0.4% / 10%' },
+          { depth: 1, label: 'Short', tail: '○○○○○○○○○○ 0.4% / 10%' },
           { depth: 1, label: t.bandMore(3), tail: '' },
         ],
         85,
       ),
-    ).toEqual(['├── Short  ◑○○○○○○○○○ 0.4% / 10%', '└── … 3 more: /budget status'])
+    ).toEqual(['├── Short  ○○○○○○○○○○ 0.4% / 10%', '└── … 3 more: /budget status'])
     expect(t.bandTree([], 85)).toEqual([])
   })
 })

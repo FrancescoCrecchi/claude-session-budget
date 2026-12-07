@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.9 (2026-12-07)
+
+### Changed
+
+- A meter is full dots and empty ones again. The quarters 0.4.8 drew (`◔`,
+  `◑`, `◕`) are gone, and with them its rule that all the dots are full only
+  at the quota: a dot is full from half of its tenth, as before 0.4.8.
+
+The figures keep 0.4.8's two decimals under one point.
+
 ## 0.4.8 (2026-12-07)
 
 ### Changed

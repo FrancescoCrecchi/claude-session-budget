@@ -10,8 +10,8 @@ export const RESET = '2026-12-06T21:00:00.000Z'
 export const T0 = Date.parse('2026-12-02T09:00:00Z')
 /** Where the session's transcript is, for its title: a test puts it in `files` to give the session one. */
 export const TRANSCRIPT = '/home/someone/.claude/projects/work/sid-aaaa-0001.jsonl'
-/** A character of a meter, as a regular expression's class: full, partial or empty. */
-export const DOT = '[●◕◑◔○]'
+/** A character of a meter, as a regular expression's class: full or empty. */
+export const DOT = '[●○]'
 export const PERSON: PromptOrigin = { kind: 'composer' }
 export const PEER: PromptOrigin = { kind: 'peer' }
 
