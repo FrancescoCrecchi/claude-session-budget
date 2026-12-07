@@ -204,15 +204,18 @@ export function treePrefixes(depths: readonly number[], blank = ' '): string[] {
   })
 }
 
-/** The ranking as a markdown table: the sessions under this one drawn as a tree in their names. */
+/**
+ * The ranking as a markdown table: the sessions under this one drawn as a tree
+ * in their names, and each session's meter after its name, as in the band.
+ */
 export function rankTable(ranks: readonly Row[]): string {
   const before = treePrefixes(ranks.map(r => r.depth), BLANK)
   const rows = ranks.map((r, i) => {
     const tree = before[i] ?? ''
     const label = r.isSelf ? `**This session** · ${escapeMd(r.label)}` : (tree.startsWith(BLANK) ? GUARD : '') + tree + escapeMd(r.label)
-    return `| ${meter(r.points, r.limit)} | ${label} | ${num(r.points)}% of ${num(r.limit)}% | ${fmt(r.usd, 'usd')} |`
+    return `| ${label} | ${meter(r.points, r.limit)} | ${num(r.points)}% of ${num(r.limit)}% | ${fmt(r.usd, 'usd')} |`
   })
-  return ['| | Session | Used | Cost |', '|---|---|---|---|', ...rows].join('\n')
+  return ['| Session | | Used | Cost |', '|---|---|---|---|', ...rows].join('\n')
 }
 
 /** A session under this one, in the band above the prompt: how far under, its name, and what stands to its right. */

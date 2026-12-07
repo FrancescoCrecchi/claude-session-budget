@@ -72,7 +72,7 @@ test('/budget status answers in the chat and opens no pane', async ($, on) => {
   const w = world(on, { [`s:${SID}`]: overQuota(3) })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const status = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
-  expect(status.text).toContain('| | Session | Used | Cost |\n|---|---|---|---|\n| ●●●○○○○○○○ | **This session** · work | 3% of 10% | $40.00 |')
+  expect(status.text).toContain('| Session | | Used | Cost |\n|---|---|---|---|\n| **This session** · work | ●●●○○○○○○○ | 3% of 10% | $40.00 |')
   expect(w.opened).toEqual([])
 })
 

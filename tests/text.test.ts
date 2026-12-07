@@ -166,7 +166,7 @@ describe('labels', () => {
   test('a table cell escapes what markdown would read', () => {
     expect(t.escapeMd('a|b *c* _d_ `e` [f] <g> \\')).toBe('a\\|b \\*c\\* \\_d\\_ \\`e\\` \\[f\\] \\<g\\> \\\\')
     expect(t.rankTable([{ label: 'api-server · ls | wc', points: 1, limit: 10, usd: 2, isSelf: false, depth: 0, isOver: false }])).toContain(
-      '| ●○○○○○○○○○ | api-server · ls \\| wc | 1% of 10% | $2.00 |',
+      '| api-server · ls \\| wc | ●○○○○○○○○○ | 1% of 10% | $2.00 |',
     )
   })
 
@@ -241,7 +241,9 @@ describe('the line for the sessions left out', () => {
   test('the sessions under this one are drawn as a tree in their names', () => {
     const r = { label: 'web-app · record the demo', points: 1, limit: 10, usd: 6, isSelf: false, depth: 0, isOver: false }
     const table = t.rankTable([{ ...r, isSelf: true, label: 'api-server' }, { ...r, depth: 1 }, { ...r, depth: 2 }, { ...r, depth: 1 }, { ...r, depth: 2 }])
-    expect(table.split('\n').slice(2).map(l => l.split('|')[2])).toEqual([
+    // the names are the first column, the meters the one after
+    expect(table.split('\n')[0]).toBe('| Session | | Used | Cost |')
+    expect(table.split('\n').slice(2).map(l => l.split('|')[1])).toEqual([
       ' **This session** · api-server ',
       ' ├── web-app · record the demo ',
       ` │${B}${B} └── web-app · record the demo `,

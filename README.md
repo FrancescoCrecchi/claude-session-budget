@@ -43,10 +43,10 @@ more there are. It follows the figures with each request here and every minute.
 >
 > **The week:** 55% used of the 90% all sessions share, 35 points left · resets in 2 d 12 h
 >
-> | | Session | Used | Cost |
+> | Session | | Used | Cost |
 > |---|---|---|---|
-> | ●●●●●●●●●● | **This session** · api-server | 10.2% of 10% | $151.20 |
-> | ●●●○○○○○○○ | web-app · fix the login form | 3.1% of 10% | $46.10 |
+> | **This session** · api-server | ●●●●●●●●●● | 10.2% of 10% | $151.20 |
+> | web-app · fix the login form | ●●●○○○○○○○ | 3.1% of 10% | $46.10 |
 >
 > Since counting started this week, 13.3 points went to the sessions here and 2 to claude.ai or other devices.
 
@@ -61,12 +61,12 @@ the mod has seen one such link, `/budget status` lists only this session and
 the sessions it started, and the ones they started, each under the session
 that started it, as the band does. The other sessions get one line:
 
-> | | Session | Used | Cost |
+> | Session | | Used | Cost |
 > |---|---|---|---|
-> | ●●●○○○○○○○ | **This session** · api-server | 3.1% of 10% | $46.10 |
-> | ●○○○○○○○○○ | ├── api-server · fix the login form | 1.2% of 10% | $18.40 |
-> | ○○○○○○○○○○ | │   └── web-app · record the demo | 0.4% of 10% | $6.20 |
-> | ○○○○○○○○○○ | └── api-server · write the tests | 0.2% of 10% | $3.10 |
+> | **This session** · api-server | ●●●○○○○○○○ | 3.1% of 10% | $46.10 |
+> | ├── api-server · fix the login form | ●○○○○○○○○○ | 1.2% of 10% | $18.40 |
+> | │   └── web-app · record the demo | ○○○○○○○○○○ | 0.4% of 10% | $6.20 |
+> | └── api-server · write the tests | ○○○○○○○○○○ | 0.2% of 10% | $3.10 |
 >
 > The 3 other sessions on this computer: 6.8% of the week, $101.30. To list every session: `/budget status all`.
 

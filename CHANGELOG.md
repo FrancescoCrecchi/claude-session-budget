@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.3 (2026-12-07)
+
+### Changed
+
+- In `/budget status`, the table's first column is the session's name, and its
+  meter comes after it, as in the band above the prompt since 0.4.2. The
+  figures are the same.
+
 ## 0.4.2 (2026-12-07)
 
 ### Changed

@@ -413,8 +413,8 @@ test('/budget status shows this session with the ones it started, and one line f
   world(on, tree(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const text = (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
-  const rows = text.split('\n').filter(l => l.startsWith('| ●') || l.startsWith('| ○'))
-  expect(rows.map(r => r.split('|')[2]?.trim())).toEqual([
+  const rows = text.split('\n').filter(l => /\| [●○]{10} \|/.test(l))
+  expect(rows.map(r => r.split('|')[1]?.trim())).toEqual([
     '**This session** · work',
     '├── api-server · fix the login form',
     '│\u2007\u2007 └── web-app · record the demo',
@@ -505,7 +505,7 @@ test('a new record of the same app session goes on from the earlier one: one quo
   const before = await status()
   expect(before).toContain('**This session: 6% of its 15% quota.** It includes 5% added this week.')
   // one row: the session, not one per record
-  expect(before.split('\n').filter(l => /^\| [●○]/.test(l))).toEqual(['| ●●●●○○○○○○ | **This session** · Budget per session | 6% of 15% | $70.00 |'])
+  expect(before.split('\n').filter(l => /\| [●○]{10} \|/.test(l))).toEqual(['| **This session** · Budget per session | ●●●●○○○○○○ | 6% of 15% | $70.00 |'])
   expect(before).toContain('No other session on this computer used any of the week.')
 
   // its first response reads the same week: what it took over stays
@@ -513,7 +513,7 @@ test('a new record of the same app session goes on from the earlier one: one quo
   expect(store[`s:${SID}`]).toMatchObject({ extra: 5, week: old.week })
   const after = await status()
   expect(after).toMatch(/\*\*This session: [\d.]+% of its 15% quota\.\*\*/)
-  expect(after.split('\n').filter(l => /^\| [●○]/.test(l))).toHaveLength(1)
+  expect(after.split('\n').filter(l => /\| [●○]{10} \|/.test(l))).toHaveLength(1)
 
   // a reload takes nothing over twice
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })

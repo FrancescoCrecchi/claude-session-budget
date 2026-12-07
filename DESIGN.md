@@ -230,6 +230,8 @@ refused; a delivery entering a stopped session and stopping at its first step.
   links change no figure or decision: each session keeps its own quota.
   *(changed in 0.4.0)* The ranking is built in `ranking.ts`, one line per app
   session, and the band above the prompt draws its lines below this session's.
+  *(changed in 0.4.3)* The table's first column is the name, and the meter
+  comes after it, as in the band: one order to read in both places.
 - *(added in 0.3.1)* **Names.** A session is named by its title in the desktop
   app's sidebar. No API gives it: the app writes it into the session's
   transcript as `{"type":"custom-title","customTitle":…}`, again every so often,
