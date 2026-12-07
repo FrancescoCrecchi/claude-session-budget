@@ -231,7 +231,9 @@ what the person reads (status, labels, the row, the default) in
 `tests/text.test.ts`.
 The hooks are tested against Claude Code's own test host in
 `tests/hooks.test.ts` and `tests/ui.test.tsx`. One of those tests checks that a
-session over its quota in dry-run mode is never stopped. `DESIGN.md` explains
+session over its quota in dry-run mode is never stopped, and two that a
+subagent's requests count on the session it runs in and stop with it.
+`DESIGN.md` explains
 the choices, and `SPIKES.md` records what each one was checked against.
 
 ## License

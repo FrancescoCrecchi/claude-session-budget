@@ -2,7 +2,7 @@
 // the hooks each test registers, standing for the engine.
 import { expect, mock, test } from 'claude-code/testing'
 
-import { inWeek, other, overQuota, PEER, PERSON, PRESENTATION, runStep, SID, T0, TRANSCRIPT, world } from './world'
+import { inWeek, other, overQuota, PEER, PERSON, PRESENTATION, RESET, runStep, SID, T0, TRANSCRIPT, world } from './world'
 import { weekOf } from '../hooks/lib/record'
 
 // made-up account ids; the other account's week resets at another time
@@ -92,6 +92,59 @@ test('counting: each request adds the session cost it moved, at the bar it read'
   expect(w.logs.some(l => l.includes('reading all=40'))).toBe(true)
   const status = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
   expect(status.text).toContain('| **This session** · work |')
+})
+
+/** A session whose requests each cost $10 and move the week's bar a point, the first one read at 40. */
+function spending(on: Parameters<typeof world>[0]) {
+  const seen = { cost: 0, bar: 39 }
+  const w = world(on, {}, {}, () => seen.cost, true, { reading: () => ({ value: seen.bar, resetsAt: RESET }) })
+  const request = async ($: Parameters<typeof runStep>[0], agentId?: string) => {
+    seen.cost += 10
+    seen.bar += 1
+    const result = await runStep($, agentId)
+    await w.clock.advance(60_000)
+    return result
+  }
+  return { w, request }
+}
+
+test("counting: a subagent's requests count on the session they run in, its cost and its share of the week", async ($, on) => {
+  const { w, request } = spending(on)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const status = async () => (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  // one request of the main loop, then only a subagent's
+  await request($)
+  expect(await status()).toContain('| **This session** · work | ○○○○○○○○○○ | 0% of 10% | $10.00 |')
+  for (let i = 0; i < 4; i++) expect((await request($, 'agent-1'))?.answer).toBe('hi')
+  // the four points the bar moved and the $40 are the subagent's, and they are this session's
+  const after = await status()
+  expect(after).toContain('**This session: 4% of its 10% quota.**')
+  expect(after).toContain('| **This session** · work | ●●●●○○○○○○ | 4% of 10% | $50.00 |')
+  expect(after).toContain('4 points went to the sessions here')
+  expect(w.logs.filter(l => l.includes(' reading all='))).toHaveLength(5)
+  expect(w.next.steps).toBe(5)
+})
+
+test("enforce: a subagent's requests put the session over its quota, and its next one is not sent", { options: { mode: 'enforce' } }, async ($, on) => {
+  const { w, request } = spending(on)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'budget', args: '2%', origin: PERSON, presentation: PRESENTATION })
+  await request($)
+  // the subagent spends the session's two points by itself
+  expect((await request($, 'agent-1'))?.answer).toBe('hi')
+  expect((await request($, 'agent-1'))?.answer).toBe('hi')
+  expect(w.next.steps).toBe(3)
+  // its next request is answered without the model: it never reaches the engine, and costs nothing
+  expect((await runStep($, 'agent-1'))?.answer).toContain('not sent')
+  expect(w.next.steps).toBe(3)
+  expect(w.logs.some(l => l.includes('refuse subagent agent-1'))).toBe(true)
+  // the session is stopped whole: the main loop's turn is ended, its tools are refused
+  await runStep($)
+  expect(w.aborted).toEqual(['turn-1'])
+  const tool = await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(tool.deny).toContain('has used its quota')
+  const status = (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
+  expect(status).toContain('**This session has used its quota: 2% of 2%.** It is stopped.')
 })
 
 test('the log goes to the plugin data folder, and nowhere else when the engine does not name it', async ($, on) => {
