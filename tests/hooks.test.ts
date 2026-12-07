@@ -2,8 +2,11 @@
 // the hooks each test registers, standing for the engine.
 import { expect, mock, test } from 'claude-code/testing'
 
-import { inWeek, other, overQuota, PEER, PERSON, PRESENTATION, RESET, runStep, SID, T0, TRANSCRIPT, world } from './world'
+import { DOT, inWeek, other, overQuota, PEER, PERSON, PRESENTATION, RESET, runStep, SID, T0, TRANSCRIPT, world } from './world'
 import { weekOf } from '../hooks/lib/record'
+
+/** A row of the status table: the cell that holds its meter. */
+const METER_CELL = new RegExp(`\\| ${DOT}{10} \\|`)
 
 // made-up account ids; the other account's week resets at another time
 const ACCOUNT_A = 'acct-a'
@@ -466,7 +469,7 @@ test('/budget status shows this session with the ones it started, and one line f
   world(on, tree(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const text = (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
-  const rows = text.split('\n').filter(l => /\| [●○]{10} \|/.test(l))
+  const rows = text.split('\n').filter(l => METER_CELL.test(l))
   expect(rows.map(r => r.split('|')[1]?.trim())).toEqual([
     '**This session** · work',
     '├── api-server · fix the login form',
@@ -481,7 +484,7 @@ test('/budget status all lists every session, each with the ones it started unde
   world(on, tree(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const text = (await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })).text ?? ''
-  const rows = text.split('\n').filter(l => /\| [●○]{10} \|/.test(l))
+  const rows = text.split('\n').filter(l => METER_CELL.test(l))
   expect(rows.map(r => r.split('|')[1]?.trim())).toEqual([
     '**This session** · work',
     '├── api-server · fix the login form',
@@ -565,7 +568,7 @@ test('a new record of the same app session goes on from the earlier one: one quo
   const before = await status()
   expect(before).toContain('**This session: 6% of its 15% quota.** It includes 5% added this week.')
   // one row: the session, not one per record
-  expect(before.split('\n').filter(l => /\| [●○]{10} \|/.test(l))).toEqual(['| **This session** · Budget per session | ●●●●○○○○○○ | 6% of 15% | $70.00 |'])
+  expect(before.split('\n').filter(l => METER_CELL.test(l))).toEqual(['| **This session** · Budget per session | ●●●●○○○○○○ | 6% of 15% | $70.00 |'])
   expect(before).toContain('No other session on this computer used any of the week.')
 
   // its first response reads the same week: what it took over stays
@@ -573,7 +576,7 @@ test('a new record of the same app session goes on from the earlier one: one quo
   expect(store[`s:${SID}`]).toMatchObject({ extra: 5, week: old.week })
   const after = await status()
   expect(after).toMatch(/\*\*This session: [\d.]+% of its 15% quota\.\*\*/)
-  expect(after.split('\n').filter(l => /\| [●○]{10} \|/.test(l))).toHaveLength(1)
+  expect(after.split('\n').filter(l => METER_CELL.test(l))).toHaveLength(1)
 
   // a reload takes nothing over twice
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })

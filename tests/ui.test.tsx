@@ -1,7 +1,7 @@
 // The band above the prompt, on the surfaces that draw it.
 import { expect, test } from 'claude-code/testing'
 
-import { other, overQuota, PERSON, PRESENTATION, runStep, SID, world } from './world'
+import { DOT, other, overQuota, PERSON, PRESENTATION, runStep, SID, world } from './world'
 
 const ROW_TEXT = /^session budget/
 
@@ -39,7 +39,7 @@ test('enforce: the row says the session is stopped', { options: { mode: 'enforce
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   const row = await ui.find({ type: 'Text', text: ROW_TEXT })
-  expect(row?.text).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●●○○○○○○ 32 / 90% · stopped')
+  expect(row?.text).toBe('session budget ●●●●●●●●●● 12% / 10% · weekly budget ●●●◑○○○○○○ 32 / 90% · stopped')
   await ui.unmount()
 })
 
@@ -59,7 +59,7 @@ test("another session's /budget default reaches this one at the next 60 s refres
 
   store.default = { v: 1, pct: 2, at: 0 }
   await w.clock.advance(60_000)
-  expect((await ui.find({ type: 'Text', text: ROW_TEXT }))?.text).toContain('3% / 2% · weekly budget ●●●○○○○○○○ 23 / 90% · over quota, not stopped (dry run)')
+  expect((await ui.find({ type: 'Text', text: ROW_TEXT }))?.text).toContain('3% / 2% · weekly budget ●●◑○○○○○○○ 23 / 90% · over quota, not stopped (dry run)')
 
   // a value no session can use is ignored
   store.default = { v: 1, pct: 0, at: 0 }
@@ -105,8 +105,8 @@ test('the band shows the sessions this one started under its row, and no other',
     // the surface draws the tree it was given: a refused one rejects here
     expect(await ui.drawn()).toMatchObject({ type: 'Box' })
     const lines = await ui.findAll({ type: 'Text' })
-    expect(lines.map(l => l.text.replace(/[●○]+/g, '#'))).toEqual([
-      'session budget # 0.7% / 10% · weekly budget # 24 / 90% · dry run',
+    expect(lines.map(l => l.text.replace(new RegExp(`${DOT}+`, 'g'), '#'))).toEqual([
+      'session budget # 0.67% / 10% · weekly budget # 24 / 90% · dry run',
       '└── api-server · fix the login form  # 1.2% / 10%',
     ])
     // the line under is one row, cut at the band's width if it must; this session's own row wraps, as it did
@@ -126,11 +126,11 @@ test('a session started from one this session started shows one level further in
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   const lines = (await ui.findAll({ type: 'Text' })).map(l => l.text)
-  expect(lines[1]).toMatch(/^└── api-server · fix the login form  [●○]{10} [\d.]+% \/ 10%$/)
+  expect(lines[1]).toMatch(new RegExp(`^└── api-server · fix the login form  ${DOT}{10} [\\d.]+% / 10%$`))
   // four plain spaces: the band draws these lines in a font of one width
-  expect(lines[2]).toMatch(/^    └── web-app · record the demo {4}[●○]{10} [\d.]+% \/ 10%$/)
+  expect(lines[2]).toMatch(new RegExp(`^    └── web-app · record the demo {4}${DOT}{10} [\\d.]+% / 10%$`))
   // the meters start in one column
-  expect(lines[2]?.search(/[●○]/)).toBe(lines[1]?.search(/[●○]/))
+  expect(lines[2]?.search(new RegExp(DOT))).toBe(lines[1]?.search(new RegExp(DOT)))
   await ui.unmount()
 })
 
@@ -141,7 +141,7 @@ test('a session over its quota is red, and says so', async ($, on) => {
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   const kid = await ui.find({ type: 'Text', text: /fix the login form/ })
-  expect(kid?.text).toMatch(/^└── api-server · fix the login form  [●○]{10} [\d.]+% \/ 1% · over quota$/)
+  expect(kid?.text).toMatch(new RegExp(`^└── api-server · fix the login form  ${DOT}{10} [\\d.]+% / 1% · over quota$`))
   expect(kid?.props.color).toBe('red')
   // this session's own row is not
   expect((await ui.find({ type: 'Text', text: /^session budget/ }))?.props.color).toBeUndefined()
@@ -197,5 +197,42 @@ test('/budget status all lists every session; the band keeps this one with its o
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /fix the login form/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test("enforce: a quota under a point fills by quarters of a dot at each request and stops the session, the week's bar not moving", { options: { mode: 'enforce' } }, async ($, on) => {
+  // another session shared four points at $12.50 each: the week has a rate, so this session's cost counts before the bar moves
+  let cost = 0
+  const w = world(on, { 's:sid-bbbb-0002': other('sid-bbbb-0002', '/home/someone/api-server', 'fix the login form', 4) }, {}, () => cost)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'budget', args: '0.2%', origin: PERSON, presentation: PRESENTATION })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  const row = async () => (await ui.find({ type: 'Text', text: ROW_TEXT }))?.text ?? ''
+  // each request costs $0.30, 0.024 points, every other one a subagent's; the 60 s timer never runs in between
+  const drawn: string[] = []
+  for (let i = 0; i < 9; i++) {
+    cost += 0.3
+    expect((await runStep($, i % 2 ? 'agent-1' : undefined))?.answer).toBe('hi')
+    drawn.push((await row()).split(' · ')[0] ?? '')
+  }
+  expect(drawn).toEqual([
+    'session budget ●◔○○○○○○○○ 0.02% / 0.2%',
+    'session budget ●●◑○○○○○○○ 0.05% / 0.2%',
+    'session budget ●●●◑○○○○○○ 0.07% / 0.2%',
+    'session budget ●●●●◕○○○○○ 0.1% / 0.2%',
+    'session budget ●●●●●●○○○○ 0.12% / 0.2%',
+    'session budget ●●●●●●●◔○○ 0.14% / 0.2%',
+    'session budget ●●●●●●●●◑○ 0.17% / 0.2%',
+    'session budget ●●●●●●●●●◑ 0.19% / 0.2%',
+    'session budget ●●●●●●●●●● 0.22% / 0.2%',
+  ])
+  expect((await row()).endsWith(' · stopped')).toBe(true)
+  // one reading, at 40: the bar stayed there, and the log says the fractions too
+  expect(w.logs.filter(l => l.includes(' reading all='))).toHaveLength(1)
+  expect(w.logs.filter(l => / (warn|block) /.test(l)).map(l => l.replace(/^.* (warn|block) /, '$1 '))).toEqual([
+    'warn 0.12/0.2pct',
+    'warn 0.19/0.2pct',
+    'block 0.22/0.2pct',
+  ])
   await ui.unmount()
 })

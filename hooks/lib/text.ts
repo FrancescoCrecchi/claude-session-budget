@@ -12,9 +12,14 @@ export type Style = { b: (s: string) => string; code: (s: string) => string }
 export const MD: Style = { b: s => `**${s}**`, code: s => '`' + s + '`' }
 export const PLAIN: Style = { b: s => s, code: s => `"${s}"` }
 
+/**
+ * A figure as the person reads it: one decimal, and two under one, so a small
+ * quota and what is used of it do not read as the same tenth.
+ */
 export function num(x: number): string {
-  const r = Math.round(x * 10) / 10
-  return Number.isInteger(r) ? String(r) : r.toFixed(1)
+  const places = Math.abs(x) < 1 ? 100 : 10
+  // `|| 0`: a figure that rounds to nothing reads "0", never "-0"
+  return String(Math.round(x * places) / places || 0)
 }
 
 export function fmt(value: number, unit: 'pct' | 'usd'): string {
@@ -26,11 +31,25 @@ function points(x: number): string {
   return `${num(x)} ${num(x) === '1' ? 'point' : 'points'}`
 }
 
-/** The share used, drawn with characters the desktop app's font has: ●●○○○○○○○○. */
+/** The dot being filled: a quarter, a half, three quarters. */
+const PARTIAL = ['◔', '◑', '◕'] as const
+/** Every character a meter is drawn with. */
+export const METER = '●◕◑◔○'
+
+/**
+ * The share used, as dots: ●●◑○○○○○○○. The dot being filled shows by
+ * quarters, so a meter of ten moves forty times on its way. All of them are
+ * full only once the limit is reached: just under it the last stays at ◕.
+ * ● and ○ are seen in the desktop app's font; ◔ ◑ ◕ are not checked there.
+ */
 export function meter(used: number, limit: number, width = 10): string {
-  const ratio = limit <= 0 ? 1 : Math.min(1, Math.max(0, used / limit))
-  const filled = Math.round(ratio * width)
-  return '●'.repeat(filled) + '○'.repeat(width - filled)
+  const share = limit <= 0 ? 1 : used / limit
+  const ratio = Number.isFinite(share) ? Math.min(1, Math.max(0, share)) : 0
+  const steps = width * 4
+  const quarters = ratio >= 1 ? steps : Math.min(steps - 1, Math.round(ratio * steps))
+  const full = Math.floor(quarters / 4)
+  const part = PARTIAL[(quarters % 4) - 1] ?? ''
+  return '●'.repeat(full) + part + '○'.repeat(width - full - (part ? 1 : 0))
 }
 
 export function barLabel(bar: BarKey): string {

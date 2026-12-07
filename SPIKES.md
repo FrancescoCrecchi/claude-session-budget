@@ -207,6 +207,29 @@ at the next turn. The row is requested.
 - A compaction's continuation gets the notes-folder line again in its first
   message (seen in the real store: the continuation's record has a parent).
 
+## j. A quota under a point (0.4.7 live, 0.4.8 in the tests)
+
+- Live in the desktop app on 2026-12-07, 0.4.7 in enforce mode: a session
+  given `/budget 0.2%` ran rounds of two subagents that read files. Its log
+  has `warn 0.1/0.2pct`, two minutes later the bar's move from 13 to 14 and
+  `warn 0.2/0.2pct` (0.18, at that version's one decimal), then `block
+  0.2/0.2pct` 13 s after. The next request of each running subagent was not
+  sent (`refuse subagent`, four times each: the app asked each for its report
+  again) and the main loop's turn ended (`refuse step`). The two sessions it
+  had started kept their own quota, and one answered a message while it was
+  stopped. `/budget +0.2%` typed there freed it (`unblock command`).
+- The model of the stopped session got no text from the mod: its subagents
+  came back without a report, and it learned why from the reply to
+  `/budget +0.2%`.
+- While the costs of all sessions at the bar's current value were worth more
+  than a point, each one's share was scaled down (`TAIL_CAP`), so the session
+  reached its quota later than its own cost says.
+- In the tests (0.4.8, `tests/ui.test.tsx`): under a quota of 0.2%, with
+  requests worth 0.024 points, the row is redrawn at each request, a
+  subagent's too, with no timer in between, by quarters of a dot, and the
+  session stops at the ninth, the bar never moving.
+- Not seen: `◔`, `◑` and `◕` in the desktop app's band.
+
 ## Versions
 
 - Checks: the desktop app's Claude Code 2.1.330. Release: 2.1.334.

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.8 (2026-12-07)
+
+### Changed
+
+- A meter moves by quarters of a dot: the dot being filled is drawn `◔`, `◑`
+  or `◕`. Before, a dot showed only once half of it was used, which under
+  the default quota is half a point of the week.
+- All the dots of a meter are full only once the quota is reached. Before,
+  95% of it drew them all.
+- A figure under one point is written with two decimals: `0.03% / 0.2%`,
+  where it read `0% / 0.2%`. A quota typed as `/budget 0.25%` reads `0.25%`,
+  not `0.3%`. The log's lines follow (`warn 0.18/0.2pct`).
+
+The counting is the same.
+
 ## 0.4.7 (2026-12-07)
 
 ### Changed

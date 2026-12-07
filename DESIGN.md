@@ -277,9 +277,22 @@ own hook. Claude reads the note under the mod's name.
   *(changed in 0.4.7)* The two meters are named `session budget` and
   `weekly budget`; before, `budget` and `week`, which did not say that the
   first is this session's alone and the second what every session shares.
+- *(changed in 0.4.8)* **A meter moves by quarters of a dot, and a figure
+  under one point has two decimals.** A dot is a tenth of the quota: a point
+  of the week under the default, about $20 of use, and the meter showed
+  nothing until half of it was spent. Under a quota of 0.2% the figure read
+  `0%`, then `0.1%`, then the quota itself. Now the dot being filled is `◔`,
+  `◑` or `◕` (`meter` in `text.ts`, to the nearest quarter), and `num` writes
+  two decimals under one: `●◑○○○○○○○○ 0.03% / 0.2%`. All the dots are full
+  only once the limit is reached; before, 95% of it drew them all. Less than
+  an eighth of a dot draws nothing: the figure beside the meter says it. A
+  meter holds one partial dot at most, so in a font without the three
+  characters a line moves by less than a character. Not seen in the desktop
+  app yet. The counting is the same: it already went by fractions between
+  two moves of the bar (the tail, `points.ts`).
 - *(added in 0.4.0)* **The sessions under it, in the same band.** One line for
   each session this one started in the desktop app, and theirs under them:
-  `├── <name>  ●○○○○○○○○○ 1.2% / 10%`, red with ` · over quota` at its end
+  `├── <name>  ●◔○○○○○○○○ 1.2% / 10%`, red with ` · over quota` at its end
   past its quota. *(changed in 0.4.1)* The tree is drawn as `tree` draws a
   folder (`treePrefixes` in `text.ts`): `├── ` before each session, `└── `
   before the last of its level, `│` under a level that goes on. It is drawn
