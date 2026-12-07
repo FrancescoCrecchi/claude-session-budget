@@ -292,7 +292,11 @@ own hook. Claude reads the note under the mod's name.
   but it drew 0.4.1's line under the row, the one that starts with `└── `, in
   a font of one width, and 0.4.2's the same, with its name whole and its
   meter after it (one session under the row both times; that the tree's marks
-  are what selects that font is an inference). So the band's
+  are what selects that font is an inference). *(changed in 0.4.5)* Every
+  line of the band, this session's row too, is a `Text mono`: one face, asked
+  for instead of inferred. In that face the app's dots touch, so off the
+  terminal a blank stands between them (`spacedDots`); the terminal keeps
+  them as they were. So the band's
   indentation and the blanks before the column are plain spaces. If the app
   draws those lines in its proportional font after all, the order holds and
   only the column is ragged. Not seen in the app yet: two levels, and the

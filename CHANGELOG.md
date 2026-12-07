@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.5 (2026-12-07)
+
+### Changed
+
+- The whole band above the prompt is drawn in the surface's monospaced face
+  (`mono`). The desktop app drew the lines with the tree's marks in it and
+  this session's row in its proportional one: two faces in one band. Off the
+  terminal the meters' dots stand a blank apart, since in that face they touch.
+
 ## 0.4.4 (2026-12-07)
 
 ### Changed
