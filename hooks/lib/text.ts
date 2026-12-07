@@ -171,10 +171,9 @@ export function cut(text: string, max: number): string {
 }
 
 /**
- * A blank as wide as a digit (U+2007), for the tree's indentation: one cell in
- * a terminal, and in the desktop app's proportional font about as wide as the
- * lines it stands under, where a plain space is half of that. It is also not
- * folded with its neighbours where a table is drawn as HTML.
+ * A blank as wide as a digit (U+2007), for the tree's indentation in a table:
+ * drawn as HTML, plain spaces fold into one and a table's font is
+ * proportional, where a plain space is half as wide as the tree's marks.
  */
 const BLANK = '\u2007'
 /** Nothing to see, and not a space: a table cell that would start with blanks keeps them behind it. */
@@ -184,9 +183,10 @@ const GUARD = '\u200b'
  * What stands before each session in a tree drawn as `tree` draws a folder,
  * from the sessions' depths in tree order (0: the root, nothing before it):
  * `├── ` before one with a later one beside it, `└── ` before the last, and
- * under each level above, `│` while that level goes on.
+ * under each level above, `│` while that level goes on. `blank` is what the
+ * indentation is made of: a space where the font has one width, as in the band.
  */
-export function treePrefixes(depths: readonly number[]): string[] {
+export function treePrefixes(depths: readonly number[], blank = ' '): string[] {
   // whether, after line i, another session comes at `level` before the tree goes back above it
   const goesOn = (i: number, level: number) => {
     for (let j = i + 1; j < depths.length; j++) {
@@ -199,14 +199,14 @@ export function treePrefixes(depths: readonly number[]): string[] {
   return depths.map((depth, i) => {
     if (depth <= 0) return ''
     let above = ''
-    for (let level = 1; level < depth; level++) above += (goesOn(i, level) ? '│' + BLANK + BLANK : BLANK + BLANK + BLANK) + ' '
+    for (let level = 1; level < depth; level++) above += (goesOn(i, level) ? '│' + blank + blank : blank + blank + blank) + ' '
     return above + (goesOn(i, depth) ? '├── ' : '└── ')
   })
 }
 
 /** The ranking as a markdown table: the sessions under this one drawn as a tree in their names. */
 export function rankTable(ranks: readonly Row[]): string {
-  const before = treePrefixes(ranks.map(r => r.depth))
+  const before = treePrefixes(ranks.map(r => r.depth), BLANK)
   const rows = ranks.map((r, i) => {
     const tree = before[i] ?? ''
     const label = r.isSelf ? `**This session** · ${escapeMd(r.label)}` : (tree.startsWith(BLANK) ? GUARD : '') + tree + escapeMd(r.label)
@@ -215,19 +215,48 @@ export function rankTable(ranks: readonly Row[]): string {
   return ['| | Session | Used | Cost |', '|---|---|---|---|', ...rows].join('\n')
 }
 
-/**
- * A session under this one, as its line under the row above the prompt says
- * it, after the tree's own marks: its share of the plan against its quota,
- * then its name.
- */
-export function bandBody(r: Row): string {
-  const over = r.isOver ? ' · over quota' : ''
-  return `${meter(r.points, r.limit)} ${num(r.points)}% / ${num(r.limit)}%${over} · ${r.label}`
+/** A session under this one, in the band above the prompt: how far under, its name, and what stands to its right. */
+export type BandLine = { depth: number; label: string; tail: string }
+
+/** What stands to the right of a session's name in the band: its share of the plan against its quota. */
+export function bandTail(r: Row): string {
+  return `${meter(r.points, r.limit)} ${num(r.points)}% / ${num(r.limit)}%${r.isOver ? ' · over quota' : ''}`
 }
 
 /** What the band leaves out past its rows, as the tree's last line: the sessions `/budget status` lists. */
 export function bandMore(count: number): string {
   return `… ${count} more: /budget status`
+}
+
+/** The widest the names' column gets, the tree's marks included: the meters stay near the names. */
+const BAND_NAMES = 48
+/** The narrowest it gets in a band too narrow for both: past that the line is cut at its end. */
+const BAND_NAMES_MIN = 16
+const BAND_GAP = 2
+
+/**
+ * The lines under a session's row: the tree's marks, each session's name,
+ * then its meter, the meters in one column. The column starts after the
+ * longest name; names are cut where the meters would not fit `columns`
+ * otherwise. A line without a tail (the one for the rest) is its name alone.
+ * Widths are counted in characters: the band draws these lines in a font of
+ * one width.
+ */
+export function bandTree(lines: readonly BandLine[], columns: number): string[] {
+  const width = (text: string) => [...text].length
+  const marks = treePrefixes(lines.map(l => l.depth))
+  const heads = lines.map((l, i) => ({ ...l, mark: marks[i] ?? '' }))
+  const measured = heads.filter(h => h.tail !== '')
+  const tail = Math.max(0, ...measured.map(h => width(h.tail)))
+  const longest = Math.max(0, ...measured.map(h => width(h.mark) + width(h.label)))
+  // a surface that gives no width leaves the names whole
+  const fits = Number.isFinite(columns) && columns > 0 ? columns - tail - BAND_GAP : BAND_NAMES
+  const column = Math.min(longest, BAND_NAMES, Math.max(BAND_NAMES_MIN, fits))
+  return heads.map(h => {
+    if (h.tail === '') return h.mark + h.label
+    const name = h.mark + cut(h.label, Math.max(1, column - width(h.mark)))
+    return name + ' '.repeat(Math.max(0, column - width(name)) + BAND_GAP) + h.tail
+  })
 }
 
 /**

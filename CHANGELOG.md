@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.2 (2026-12-07)
+
+### Changed
+
+- In the band above the prompt, a session under this one reads name first:
+  the tree's mark, its name, then its meter and its share against its quota,
+  with the meters in one column. ` · over quota` ends the line. Before, the
+  meter came first and the name last, where a narrow band cut it; now a long
+  name is cut to keep the figures in view.
+- The band's indentation is plain spaces again. The desktop app drew 0.4.1's
+  line under the row, the one with the tree's marks, in a font of one width.
+
 ## 0.4.1 (2026-12-07)
 
 ### Changed

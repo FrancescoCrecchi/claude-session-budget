@@ -1,8 +1,11 @@
 /** A line of the band above the prompt. */
 export type BudgetLine = { text: string; isOver: boolean }
 
-/** A session under this one: how far under (1 for one it started), and its line without the tree's marks. */
-export type BudgetUnder = BudgetLine & { depth: number }
+/**
+ * A session under this one: how far under (1 for one it started), its name,
+ * and what the band draws to its right (its meter and figures).
+ */
+export type BudgetUnder = { depth: number; label: string; tail: string; isOver: boolean }
 
 /**
  * The band above the prompt: this session's row, then, drawn as a tree, a

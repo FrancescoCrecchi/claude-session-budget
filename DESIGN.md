@@ -266,25 +266,37 @@ own hook. Claude reads the note under the mod's name.
   The desktop app draws it above the prompt box (seen with 0.1.0).
 - *(added in 0.4.0)* **The sessions under it, in the same band.** One line for
   each session this one started in the desktop app, and theirs under them:
-  `├── ●○○○○○○○○○ 1.2% / 10% · <name>`, red with ` · over quota` past its
-  quota. *(changed in 0.4.1)* The tree is drawn as `tree` draws a folder
-  (`treePrefixes` in `text.ts`): `├── ` before each session, `└── ` before the
-  last of its level, `│` under a level that goes on. It is drawn over the lines
-  shown, so the line for the rest, when there is one, closes it. The
-  indentation under a level is U+2007 (a blank as wide as a digit), not plain
-  spaces: the desktop app draws the band in a proportional font, where a plain
-  space is much narrower than the tree's marks (seen: two of them indent by
-  about half a character), and a terminal gives it one cell like any other. In
-  `/budget status` the same marks stand before the names, and a name's cell
-  that would start with blanks starts with U+200B, which a table's renderer
-  does not take for padding. How the nested levels line up in the app's font
-  has not been seen yet. At most six, and never more than `maxRows` less this
-  session's row; past that, the last line says how many more. Each of those
-  lines is cut at the band's width (`wrap="truncate-end"`, the one cutting value
-  the terminal and the desktop app both take), its name last; this session's
-  own row wraps as before, so its state at the end is never cut. Seeing who used what should need no command:
-  the commands change a quota, and `/budget status` adds the costs and the
-  rest of the computer's sessions.
+  `├── <name>  ●○○○○○○○○○ 1.2% / 10%`, red with ` · over quota` at its end
+  past its quota. *(changed in 0.4.1)* The tree is drawn as `tree` draws a
+  folder (`treePrefixes` in `text.ts`): `├── ` before each session, `└── `
+  before the last of its level, `│` under a level that goes on. It is drawn
+  over the lines shown, so the line for the rest, when there is one, closes
+  it. *(changed in 0.4.2)* The name comes first and the meter after it, the
+  meters in one column (`bandTree`). The name is what the eye looks for, and
+  at the line's end it was the first thing a narrow band cut. The column
+  starts two cells after the longest name, at most 48 cells in, the tree's
+  marks included. Where the band's `bodyColumns` would not hold the meters,
+  the names are cut instead, down to 16 cells; past that the line is cut at
+  its end (`wrap="truncate-end"`, the one cutting value the terminal and the
+  desktop app both take). A column needs a font of one width. The terminal
+  has one. The desktop app draws this session's row in a proportional font,
+  but it drew 0.4.1's line under the row, the one that starts with `└── `, in
+  a font of one width (seen once, with one session under the row; that the
+  tree's marks are what selects that font is an inference). So the band's
+  indentation and the blanks before the column are plain spaces. If the app
+  draws those lines in its proportional font after all, the order holds and
+  only the column is ragged. Not seen in the app yet: two levels, and the
+  column. Widths are counted in characters: a name with a character two cells
+  wide moves its own line's meter. In `/budget status` the same marks stand
+  before the names in a table, whose font is proportional and whose cells
+  fold plain spaces: there the indentation under a level is U+2007 (a blank
+  as wide as a digit), and a name's cell that would start with blanks starts
+  with U+200B, which a table's renderer does not take for padding. At most
+  six lines, and never more than `maxRows` less this session's row; past
+  that, the last line says how many more. This session's own row wraps as
+  before, so its state at the end is never cut. Seeing who used what should
+  need no command: the commands change a quota, and `/budget status` adds the
+  costs and the rest of the computer's sessions.
 - *(removed in 0.4.0)* The pane of 0.1.0 to 0.3.1 and `/budget pane`. The band
   shows the same sessions unasked, and in the desktop app the pane was a tab to
   open and close. `/budget pane` now answers that it is gone.

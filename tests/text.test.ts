@@ -258,17 +258,21 @@ describe('the tree under a session', () => {
   test('as `tree` draws a folder: a branch before each, the last one closed, a bar under a level that goes on', () => {
     expect(t.treePrefixes([1, 2, 2, 1, 2, 3, 1])).toEqual([
       '├── ',
-      `│${B}${B} ├── `,
-      `│${B}${B} └── `,
+      '│   ├── ',
+      '│   └── ',
       '├── ',
-      `│${B}${B} └── `,
-      `│${B}${B} ${B}${B}${B} └── `,
+      '│   └── ',
+      '│       └── ',
       '└── ',
     ])
   })
 
   test('under the last session of a level, blanks instead of the bar', () => {
-    expect(t.treePrefixes([1, 2, 3])).toEqual(['└── ', `${B}${B}${B} └── `, `${B}${B}${B} ${B}${B}${B} └── `])
+    expect(t.treePrefixes([1, 2, 3])).toEqual(['└── ', '    └── ', '        └── '])
+  })
+
+  test('the indentation is made of the blank it is given: one as wide as a digit, in a table', () => {
+    expect(t.treePrefixes([1, 2, 1, 2], B)).toEqual(['├── ', `│${B}${B} └── `, '└── ', `${B}${B}${B} └── `])
   })
 
   test('the root has nothing before it, and one session is the last', () => {
@@ -280,15 +284,75 @@ describe('the tree under a session', () => {
 describe('the band above the prompt', () => {
   const r = { label: 'web-app · record the demo', points: 1.2, limit: 10, usd: 6, isSelf: false, depth: 1, isOver: false }
 
-  test('a session under this one: its meter against its quota, then its name', () => {
-    expect(t.bandBody(r)).toBe('●○○○○○○○○○ 1.2% / 10% · web-app · record the demo')
+  test('to the right of a session under this one: its meter against its quota', () => {
+    expect(t.bandTail(r)).toBe('●○○○○○○○○○ 1.2% / 10%')
   })
 
-  test('one past its quota says so before its name', () => {
-    expect(t.bandBody({ ...r, points: 11, isOver: true })).toBe('●●●●●●●●●● 11% / 10% · over quota · web-app · record the demo')
+  test('one past its quota says so at the end', () => {
+    expect(t.bandTail({ ...r, points: 11, isOver: true })).toBe('●●●●●●●●●● 11% / 10% · over quota')
   })
 
   test('the line for what the band leaves out', () => {
     expect(t.bandMore(3)).toBe('… 3 more: /budget status')
+  })
+
+  test('the names come first, after the tree, and the meters stand in one column', () => {
+    const lines = [
+      { depth: 1, label: 'Fix the login form', tail: '●○○○○○○○○○ 1.2% / 10%' },
+      { depth: 2, label: 'Record the demo', tail: '○○○○○○○○○○ 0.4% / 10%' },
+      { depth: 1, label: 'Write the tests', tail: '●●●●●●●●●● 11% / 10% · over quota' },
+    ]
+    expect(t.bandTree(lines, 85)).toEqual([
+      '├── Fix the login form   ●○○○○○○○○○ 1.2% / 10%',
+      '│   └── Record the demo  ○○○○○○○○○○ 0.4% / 10%',
+      '└── Write the tests      ●●●●●●●●●● 11% / 10% · over quota',
+    ])
+  })
+
+  test('a long name is cut where the column ends, so the meters stay near the names', () => {
+    const long = 'Rewrite the whole billing service from the ground up, twice'
+    const [first, second] = t.bandTree(
+      [
+        { depth: 1, label: long, tail: '●○○○○○○○○○ 1.2% / 10%' },
+        { depth: 1, label: 'Short', tail: '○○○○○○○○○○ 0.4% / 10%' },
+      ],
+      200,
+    )
+    // 48 cells for the tree and the name; the cut leaves no blank before its mark
+    expect(first).toBe('├── Rewrite the whole billing service from the…   ●○○○○○○○○○ 1.2% / 10%')
+    expect(second?.indexOf('○○○○○○○○○○')).toBe(first?.indexOf('●○○○○○○○○○'))
+    expect(second?.startsWith('└── Short ')).toBe(true)
+  })
+
+  test('in a narrow band the names give way to the meters, down to a few characters', () => {
+    const lines = [
+      { depth: 1, label: 'Fix the login form in the admin pages', tail: '●○○○○○○○○○ 1.2% / 10%' },
+      { depth: 1, label: 'Write the tests', tail: '●●●●●●●●●● 11% / 10% · over quota' },
+    ]
+    // 60 cells: the longest tail takes 33 and the gap 2, so the names get 25
+    const fitted = t.bandTree(lines, 60)
+    expect(fitted).toEqual([
+      '├── Fix the login form i…  ●○○○○○○○○○ 1.2% / 10%',
+      '└── Write the tests        ●●●●●●●●●● 11% / 10% · over quota',
+    ])
+    expect(Math.max(...fitted.map(l => [...l].length))).toBe(60)
+    // narrower than the meters need: the names keep 16 cells, and the line is cut at its end by who draws it
+    expect(t.bandTree(lines, 30)[0]).toBe('├── Fix the log…  ●○○○○○○○○○ 1.2% / 10%')
+    // a surface that gives no width leaves the names whole
+    expect(t.bandTree(lines, 0)[0]).toBe('├── Fix the login form in the admin pages  ●○○○○○○○○○ 1.2% / 10%')
+    expect(t.bandTree(lines, Number.NaN)[0]).toBe('├── Fix the login form in the admin pages  ●○○○○○○○○○ 1.2% / 10%')
+  })
+
+  test('the line for the rest is its text alone, and does not move the column', () => {
+    expect(
+      t.bandTree(
+        [
+          { depth: 1, label: 'Short', tail: '○○○○○○○○○○ 0.4% / 10%' },
+          { depth: 1, label: t.bandMore(3), tail: '' },
+        ],
+        85,
+      ),
+    ).toEqual(['├── Short  ○○○○○○○○○○ 0.4% / 10%', '└── … 3 more: /budget status'])
+    expect(t.bandTree([], 85)).toEqual([])
   })
 })

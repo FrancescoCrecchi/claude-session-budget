@@ -189,8 +189,11 @@ at the next turn. The row is requested.
 - The band's tree (a column of `Text` with `wrap="truncate-end"`) is drawn by
   the kit's terminal and desktop surfaces (`ui.drawn()` rejects a tree the
   surface refuses). Seen in the desktop app on 2026-12-07 with 0.4.0: the row
-  and one session under it, two lines, leading spaces kept. Not seen yet:
-  0.4.1's `tree` marks, and a session two levels down.
+  and one session under it, two lines, leading spaces kept, both in the app's
+  proportional font. With 0.4.1: the line under the row starts with `└── `
+  and is drawn in a font of one width, the row above it still in the
+  proportional one. Not seen yet: a session two levels down, and 0.4.2's
+  column of meters to the right of the names.
 - Headless on 2.1.334, in a home of its own with a seeded store: a new session
   id with the app id of a seeded record logs `joined`, takes over its parent,
   title and the 5 points added this week, and `/budget status` shows the two as

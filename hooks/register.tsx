@@ -39,7 +39,7 @@ const STORE_FILE = `plugins/store/${NAME}`
 const BAND_LINES = 6
 
 // What the band above the prompt draws: written after each count and refresh, read while drawing.
-const rowAtom = atom({ plugin: 'session-budget', key: 'row' } as const, null as BudgetRow | null, { shape: 'row-3' })
+const rowAtom = atom({ plugin: 'session-budget', key: 'row' } as const, null as BudgetRow | null, { shape: 'row-4' })
 
 // This process's state: a reload starts it over, the record stays in the store.
 let mode: Mode = 'dry-run'
@@ -408,7 +408,7 @@ function bandLines(): BudgetUnder[] {
   if (!figs || !rec) return []
   return ranking(rec, others, figs, eff().blockPct, false)
     .rows.filter(r => r.depth > 0)
-    .map(r => ({ text: t.bandBody(r), isOver: r.isOver, depth: r.depth }))
+    .map(r => ({ depth: r.depth, label: r.label, tail: t.bandTail(r), isOver: r.isOver }))
 }
 
 /** Redraws the band when what it says changed. */
@@ -645,7 +645,7 @@ export const register: Register = (on, options) => {
       const row = await read($, rowAtom)
       if (!row || e.props.hasSurvey) return next(e)
       const { Box, Text } = $.ui.resolve(e)
-      // this session's row wraps where the band is narrow; a line under it is cut at its end, name last
+      // this session's row wraps where the band is narrow; a line under it is one row, cut at its end if it must
       const line = (l: BudgetLine, isOwn = false) => (
         <Text dimColor={!l.isOver} color={l.isOver ? 'red' : undefined} wrap={isOwn ? undefined : 'truncate-end'}>
           {l.text}
@@ -657,13 +657,13 @@ export const register: Register = (on, options) => {
       const room = Math.max(0, Math.min(BAND_LINES, e.props.maxRows - 1))
       const shown: BudgetUnder[] = under.length <= room ? [...under] : under.slice(0, Math.max(0, room - 1))
       const more = under.length - shown.length
-      if (more > 0 && room > 0) shown.push({ text: t.bandMore(more), isOver: false, depth: 1 })
-      // drawn as `tree` draws a folder, over the lines shown: the last one closes the tree
-      const tree = t.treePrefixes(shown.map(l => l.depth))
+      if (more > 0 && room > 0) shown.push({ depth: 1, label: t.bandMore(more), tail: '', isOver: false })
+      // drawn as `tree` draws a folder, over the lines shown: the last one closes the tree; names first, meters in a column
+      const tree = t.bandTree(shown, e.props.bodyColumns)
       return (
         <Box flexDirection="column">
           {line(row, true)}
-          {shown.map((l, i) => line({ text: (tree[i] ?? '') + l.text, isOver: l.isOver }))}
+          {shown.map((l, i) => line({ text: tree[i] ?? '', isOver: l.isOver }))}
         </Box>
       )
     } catch {

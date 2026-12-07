@@ -107,9 +107,9 @@ test('the band shows the sessions this one started under its row, and no other',
     const lines = await ui.findAll({ type: 'Text' })
     expect(lines.map(l => l.text.replace(/[●○]+/g, '#'))).toEqual([
       'budget # 0.7% / 10% · week # 24 / 90% · dry run',
-      '└── # 1.2% / 10% · api-server · fix the login form',
+      '└── api-server · fix the login form  # 1.2% / 10%',
     ])
-    // the line under is cut at the band's width; this session's own row wraps, as it did
+    // the line under is one row, cut at the band's width if it must; this session's own row wraps, as it did
     expect(lines[1]?.props.wrap).toBe('truncate-end')
     expect(lines[0]?.props.wrap).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /draft the guide/ })).toBeFalsy()
@@ -123,7 +123,12 @@ test('a session started from one this session started shows one level further in
   world(on, store, {}, () => 500, true, ME)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
-  expect((await ui.find({ type: 'Text', text: /record the demo/ }))?.text).toMatch(/^\u2007{3} └── [●○]{10} [\d.]+% \/ 10% · web-app · record the demo$/)
+  const lines = (await ui.findAll({ type: 'Text' })).map(l => l.text)
+  expect(lines[1]).toMatch(/^└── api-server · fix the login form  [●○]{10} [\d.]+% \/ 10%$/)
+  // four plain spaces: the band draws these lines in a font of one width
+  expect(lines[2]).toMatch(/^    └── web-app · record the demo {4}[●○]{10} [\d.]+% \/ 10%$/)
+  // the meters start in one column
+  expect(lines[2]?.search(/[●○]/)).toBe(lines[1]?.search(/[●○]/))
   await ui.unmount()
 })
 
@@ -134,7 +139,7 @@ test('a session over its quota is red, and says so', async ($, on) => {
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   const kid = await ui.find({ type: 'Text', text: /fix the login form/ })
-  expect(kid?.text).toContain('% / 1% · over quota · api-server · fix the login form')
+  expect(kid?.text).toMatch(/^└── api-server · fix the login form  [●○]{10} [\d.]+% \/ 1% · over quota$/)
   expect(kid?.props.color).toBe('red')
   // this session's own row is not
   expect((await ui.find({ type: 'Text', text: /^budget/ }))?.props.color).toBeUndefined()
