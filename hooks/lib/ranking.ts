@@ -2,6 +2,7 @@
 // the prompt. One line per desktop-app session (twins.ts), with what its
 // records used together.
 
+import type { Gone } from './gone'
 import { family, forest, withoutBrief } from './lineage'
 import type { Figures } from './points'
 import type { Quota, Rec } from './record'
@@ -20,6 +21,8 @@ export type Row = {
   depth: number
   /** At or past its quota in points. */
   isOver: boolean
+  /** Archived or deleted in the desktop app (gone.ts); null for one that is not, or one the app does not name. */
+  gone: Gone | null
 }
 
 export type Ranking = {
@@ -28,10 +31,13 @@ export type Ranking = {
   rest: { count: number; points: number; usd: number } | null
 }
 
+/** Whether the desktop app archived or deleted a session, by its app id. */
+export type GoneOf = (host: string) => Gone | null
+
 const MAX_ROWS = 20
 
 /** The records of one session as one line. */
-function rowOf(recs: readonly Rec[], depth: number, me: Rec, figs: Figures, blockPct: number): Row {
+function rowOf(recs: readonly Rec[], depth: number, me: Rec, figs: Figures, blockPct: number, goneOf: GoneOf): Row {
   const isSelf = recs.some(r => r.sid === me.sid)
   const lead = isSelf ? me : (newest(recs) ?? me)
   const sum = summed(figs, recs)
@@ -47,7 +53,9 @@ function rowOf(recs: readonly Rec[], depth: number, me: Rec, figs: Figures, bloc
   const head = isSelf || !first ? '' : cleanHead(withoutBrief(first.head))
   // the sidebar's title where the session has one, else its folder and first message
   const label = cut(title ?? (head ? `${folder} · ${head}` : folder), 60)
-  return { label, points, limit, usd: sum?.usd.all ?? 0, isSelf, depth, isOver: quota?.unit !== 'usd' && points >= limit }
+  const host = recs.find(r => r.host !== null)?.host ?? null
+  const gone = isSelf || host === null ? null : goneOf(host)
+  return { label, points, limit, usd: sum?.usd.all ?? 0, isSelf, depth, isOver: quota?.unit !== 'usd' && points >= limit, gone }
 }
 
 const used = (r: Row) => r.usd > 0 || r.points > 0
@@ -64,32 +72,43 @@ function folded(nodes: readonly { rec: Rec; depth: number }[]): { recs: Rec[]; d
   return groups
 }
 
-/** A tree's lines without the sessions that used nothing this week: one stays only to hold one under it that did. */
-function kept(tree: readonly Row[]): Row[] {
+/**
+ * Which of a tree's lines stay: not the sessions that used nothing this week,
+ * nor with `hideGone` the ones the app archived or deleted. Such a one stays
+ * only to hold one under it that stays.
+ */
+function keptMask(tree: readonly Row[], hideGone: boolean): boolean[] {
   const keep = tree.map(() => false)
   for (let i = tree.length - 1; i >= 0; i--) {
     const row = tree[i]
     if (!row) continue
     let below = false
     for (let j = i + 1; j < tree.length && (tree[j]?.depth ?? 0) > row.depth; j++) below ||= keep[j] === true
-    keep[i] = row.isSelf || used(row) || below
+    keep[i] = row.isSelf || (used(row) && !(hideGone && row.gone !== null)) || below
   }
-  return tree.filter((_, i) => keep[i])
+  return keep
 }
 
 /**
  * This session with the ones it started (and theirs) in the desktop app, and
- * how much the rest used. Until the store holds a session started by another,
- * or with `all`, every session that used the week: each with the ones it
+ * how much the rest used: the ones the app archived or deleted are with the
+ * rest. Until the store holds a session started by another, or with `all`,
+ * every session that used the week, those marked: each with the ones it
  * started under it, the tree that used more first.
  */
-export function ranking(me: Rec, others: readonly Rec[], figs: Figures, blockPct: number, all: boolean): Ranking {
+export function ranking(me: Rec, others: readonly Rec[], figs: Figures, blockPct: number, all: boolean, goneOf: GoneOf = () => null): Ranking {
   const recs = [...others, me]
   const bySession = new Map<string, Rec[]>()
   for (const r of recs) bySession.set(sessionKey(r), [...(bySession.get(sessionKey(r)) ?? []), r])
   const sessionPoints = (r: Rec) => pointsOf(summed(figs, bySession.get(sessionKey(r)) ?? [r]))
   const larger = (a: Rec, b: Rec) => sessionPoints(b) - sessionPoints(a)
-  const rowsOf = (nodes: readonly { rec: Rec; depth: number }[]) => kept(folded(nodes).map(g => rowOf(g.recs, g.depth, me, figs, blockPct)))
+  const groupsOf = (nodes: readonly { rec: Rec; depth: number }[]) =>
+    folded(nodes).map(g => ({ recs: g.recs, row: rowOf(g.recs, g.depth, me, figs, blockPct, goneOf) }))
+  const rowsOf = (nodes: readonly { rec: Rec; depth: number }[]) => {
+    const groups = groupsOf(nodes)
+    const keep = keptMask(groups.map(g => g.row), false)
+    return groups.filter((_, i) => keep[i]).map(g => g.row)
+  }
 
   if (all || !recs.some(r => r.parent !== null)) {
     const trees = forest(recs, larger)
@@ -101,9 +120,13 @@ export function ranking(me: Rec, others: readonly Rec[], figs: Figures, blockPct
   }
 
   const nodes = family(me, others, larger)
-  const rows = rowsOf(nodes).slice(0, MAX_ROWS)
+  const groups = groupsOf(nodes)
+  const keep = keptMask(groups.map(g => g.row), true)
+  const rows = groups.filter((_, i) => keep[i]).map(g => g.row).slice(0, MAX_ROWS)
 
-  const inTree = new Set(nodes.map(n => n.rec.sid))
+  // the sessions the app archived or deleted, left out of the tree, count with the rest
+  const hidden = new Set(groups.filter((g, i) => !keep[i] && g.row.gone !== null).flatMap(g => g.recs.map(r => r.sid)))
+  const inTree = new Set(nodes.map(n => n.rec.sid).filter(s => !hidden.has(s)))
   const rest = [...bySession.values()]
     .map(group => group.filter(r => !inTree.has(r.sid)))
     .filter(group => group.length > 0)

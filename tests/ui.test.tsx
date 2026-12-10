@@ -1,7 +1,7 @@
 // The band above the prompt, on the surfaces that draw it.
-import { expect, test } from 'claude-code/testing'
+import { expect, test, type Engine } from 'claude-code/testing'
 
-import { DOT, other, overQuota, PERSON, PRESENTATION, runStep, SID, T0, world } from './world'
+import { DOT, other, overQuota, PERSON, PRESENTATION, runStep, SID, T0, world, type Fail } from './world'
 
 const ROW_TEXT = /^session budget/
 
@@ -166,6 +166,131 @@ test("a session reset to the default in a later record shows against the default
   const kid = await ui.find({ type: 'Text', text: /fix the login form/ })
   expect(kid?.text).toMatch(new RegExp(`^└── api-server · fix the login form  ${DOT}{10} [\\d.]+% / 10%$`))
   expect(kid?.props.color).toBeUndefined()
+  await ui.unmount()
+})
+
+/** The desktop app's data folder, where the app keeps it under HOME (`/home/someone`); a session in the app. */
+const APP = '/home/someone/Library/Application Support/Claude'
+const APP_ENV = { env: { ...ME.env } }
+const FOLDER = `${APP}/claude-code-sessions/account-1/org-1`
+const IDX = `${FOLDER}/archived-sessions.idx`
+
+/** The app's folder of sessions: its index of the archived ones, at version `v`, and a mark for each deleted one. */
+function appFiles(archived: string[], deleted: string[] = [], v = 1): Record<string, string> {
+  const files: Record<string, string> = { [IDX]: JSON.stringify({ v, archived }), [`${FOLDER}/local_me-1.json`]: '{}' }
+  for (const id of deleted) files[`${FOLDER}/deleted_${id.slice('local_'.length)}`] = '1796895771648'
+  return files
+}
+
+const budget = async ($: Engine, args: string) =>
+  (await $.command.run({ command: 'budget', args, origin: PERSON, presentation: PRESENTATION })).text ?? ''
+
+test('a session this one started that the app archived leaves the band and /budget status, and comes back once unarchived', async ($, on) => {
+  const files = appFiles(['local_kid-1'])
+  const w = world(on, linked(), files, () => 500, true, APP_ENV)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  const lines = async () => (await ui.findAll({ type: 'Text' })).map(l => l.text)
+  expect(await lines()).toHaveLength(1)
+  const mine = await budget($, 'status')
+  expect(mine).not.toContain('fix the login form')
+  // its use is with the other sessions', beside the one no one here started
+  expect(mine).toContain('The 2 other sessions on this computer')
+  // every session: in its place, marked
+  expect(await budget($, 'status all')).toContain('└── api-server · fix the login form (archived) |')
+  // the log says how many, never which or where
+  expect(w.logs.filter(l => l.includes(' gone '))).toEqual([expect.stringMatching(/ gone archived=1 deleted=0 folders=1$/)])
+  // unarchived: back within a minute
+  files[IDX] = JSON.stringify({ v: 1, archived: [] })
+  await w.clock.advance(60_000)
+  expect((await lines())[1]).toMatch(new RegExp(`^└── api-server · fix the login form  ${DOT}{10} [\\d.]+% / 10%$`))
+  expect(w.logs.filter(l => l.includes(' gone ')).at(-1)).toMatch(/ gone archived=0 deleted=0 folders=1$/)
+  await ui.unmount()
+})
+
+test('/budget status reads the marks again at once: a session archived a moment ago is not in it', async ($, on) => {
+  const files = appFiles([])
+  const w = world(on, linked(), files, () => 500, true, APP_ENV)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(await budget($, 'status')).toContain('fix the login form')
+  await w.clock.advance(1_000)
+  files[IDX] = JSON.stringify({ v: 1, archived: ['local_kid-1'] })
+  expect(await budget($, 'status')).not.toContain('fix the login form')
+})
+
+test("one the app deleted leaves too, whichever of the app's folders marks it; listing every session, it is marked", async ($, on) => {
+  const files = { ...appFiles([]), [`${APP}/claude-code-sessions/account-2/org-2/deleted_kid-1`]: '1796895771648' }
+  const w = world(on, linked(), files, () => 500, true, APP_ENV)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  expect(await ui.findAll({ type: 'Text' })).toHaveLength(1)
+  expect(await budget($, 'status all')).toContain('└── api-server · fix the login form (deleted) |')
+  expect(w.logs.filter(l => l.includes(' gone '))).toEqual([expect.stringMatching(/ gone archived=0 deleted=1 folders=2$/)])
+  await ui.unmount()
+})
+
+test('an archived session holding one under it that is not stays in the band, marked', async ($, on) => {
+  const store = linked()
+  store['s:sid-grand-0001'] = { ...other('sid-grand-0001', '/home/someone/web-app', 'record the demo', 1), host: 'local_grand-1', parent: 'local_kid-1' }
+  world(on, store, appFiles(['local_kid-1']), () => 500, true, APP_ENV)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  const lines = (await ui.findAll({ type: 'Text' })).map(l => l.text)
+  expect(lines[1]).toMatch(new RegExp(`^└── api-server · fix the login form  ${DOT}{10} [\\d.]+% / 10% · archived$`))
+  expect(lines[2]).toMatch(new RegExp(`^    └── web-app · record the demo {4}${DOT}{10} [\\d.]+% / 10%$`))
+  await ui.unmount()
+})
+
+test('an app that keeps its data elsewhere is not read: nothing is hidden, and the log says no folder was found', async ($, on) => {
+  // a second instance of the app, in a folder of its own; the path of the Claude Code it runs is no help
+  const elsewhere = '/home/someone/Library/Application Support/Other/Claude (Work)'
+  const files = Object.fromEntries(Object.entries(appFiles(['local_kid-1'])).map(([k, v]) => [k.replace(APP, elsewhere), v]))
+  const env = { env: { ...ME.env, CLAUDE_CODE_EXECPATH: `${elsewhere}/claude-code/2.1.334/claude.app/Contents/MacOS/claude` } }
+  const w = world(on, linked(), files, () => 500, true, env)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  expect(await ui.findAll({ type: 'Text' })).toHaveLength(2)
+  expect(w.logs.filter(l => l.includes(' gone '))).toEqual([expect.stringMatching(/ gone archived=0 deleted=0 folders=0 why=not-found$/)])
+  await ui.unmount()
+})
+
+test("the log says in a word why it read no folder, or which read failed, and never a path", async ($, on) => {
+  const fail: Fail = {}
+  // the variable is there, the app's folder is not
+  const files: Record<string, string> = {}
+  const w = world(on, linked(), files, () => 500, true, { ...APP_ENV, fail })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const gone = () => w.logs.filter(l => l.includes(' gone '))
+  expect(gone()).toEqual([expect.stringMatching(/ gone archived=0 deleted=0 folders=0 why=not-found$/)])
+  // a folder there that cannot be listed
+  Object.assign(files, appFiles(['local_kid-1']))
+  fail.list = true
+  await w.clock.advance(60_000)
+  expect(gone().at(-1)).toMatch(/ gone failed list error$/)
+  expect(gone().join('\n')).not.toContain('/')
+})
+
+test('marks it cannot read hide nothing, and a read that fails keeps the last ones it read', async ($, on) => {
+  const fail: Fail = {}
+  // an index of a version this one does not know
+  const files = appFiles(['local_kid-1'], [], 2)
+  const w = world(on, linked(), files, () => 500, true, { ...APP_ENV, fail })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  const count = async () => (await ui.findAll({ type: 'Text' })).length
+  expect(await count()).toBe(2)
+  // the app writes one it reads
+  files[IDX] = JSON.stringify({ v: 1, archived: ['local_kid-1'] })
+  await w.clock.advance(60_000)
+  expect(await count()).toBe(1)
+  // an index caught half written: what was read stays
+  files[IDX] = '{"v":1,"archived":["local_ki'
+  await w.clock.advance(60_000)
+  expect(await count()).toBe(1)
+  // then its folder cannot be listed: what was read stays
+  fail.list = true
+  await w.clock.advance(60_000)
+  expect(await count()).toBe(1)
   await ui.unmount()
 })
 

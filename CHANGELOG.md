@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.11 (2026-12-10)
+
+### Added
+
+- In the desktop app, a session archived or deleted there leaves the band
+  and `/budget status` within a minute, and comes back if it is unarchived.
+  Its use goes to the line for the other sessions. One stays only to hold a
+  session under it that was kept, its line ending ` · archived` or
+  ` · deleted`. `/budget status all` lists them in their place, marked
+  `(archived)` or `(deleted)`.
+- The mod reads the app's index of archived sessions and the names of its
+  marks for deleted ones, in each of the app's folders of sessions, and
+  nothing else of them. It looks for them where the app keeps its data,
+  `~/Library/Application Support/Claude` on macOS and `%APPDATA%\Claude` on
+  Windows; an app kept elsewhere is not read. The log says how many sessions
+  of the store are archived and deleted, never which, and in a word why it
+  found no folder.
+
+Nothing changes in the counting: such a session still counts in the week and
+is still held to its quota.
+
 ## 0.4.10 (2026-12-07)
 
 ### Fixed

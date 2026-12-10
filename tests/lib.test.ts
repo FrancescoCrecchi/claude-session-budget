@@ -4,6 +4,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { account, observeFable, type Step } from '../hooks/lib/account'
 import { apply, parseArgs } from '../hooks/lib/command'
 import { asHostId, briefTask, family, forest, parentFrom, titleFrom, withoutBrief } from '../hooks/lib/lineage'
+import { archivedFrom, deletedFrom, goneIn, sessionsDirs } from '../hooks/lib/gone'
 import { figures, type Figures } from '../hooks/lib/points'
 import { dataDirFor } from '../hooks/lib/paths'
 import { DEFAULTS, view } from '../hooks/lib/quota'
@@ -750,6 +751,55 @@ describe('one app session, several records', () => {
     expect(all.rest).toBeNull()
   })
 
+  test('a session the app archived or deleted leaves the tree, its use counted with the rest; listing every session, it is marked', () => {
+    const me = rec('me', 'local_me', { title: 'Write the tests' })
+    const others = [
+      rec('kid', 'local_kid', { title: 'Fix the login form', parent: 'local_me' }),
+      rec('gone', 'local_gone', { title: 'Record the demo', parent: 'local_me' }),
+      rec('later', 'local_gone', { title: 'Record the demo', parent: 'local_me', updatedAt: T0 + MIN }),
+      rec('other', 'local_other', { title: 'Plan the release' }),
+    ]
+    const f = figsOf({ me: [1, 0], kid: [2, 0], gone: [3, 0], later: [1, 0], other: [5, 0] })
+    const archived = (host: string) => (host === 'local_gone' ? 'archived' : null)
+    const r = ranking(me, others, f, 10, false, archived)
+    expect(r.rows.map(row => [row.depth, row.label, row.gone])).toEqual([
+      [0, 'Write the tests', null],
+      [1, 'Fix the login form', null],
+    ])
+    // both its records, with the session no one here started
+    expect(r.rest).toEqual({ count: 2, points: 9, usd: 90 })
+    // every session: the archived one in its place, marked
+    expect(ranking(me, others, f, 10, true, archived).rows.map(row => [row.depth, row.label, row.gone])).toEqual([
+      [0, 'Write the tests', null],
+      [1, 'Record the demo', 'archived'],
+      [1, 'Fix the login form', null],
+      [0, 'Plan the release', null],
+    ])
+    // this session is never marked, whatever the app says of its id
+    expect(ranking(me, others, f, 10, false, () => 'deleted').rows[0]).toMatchObject({ isSelf: true, gone: null })
+  })
+
+  test('a session the app archived stays, marked, to hold one under it that it did not', () => {
+    const me = rec('me', 'local_me', { title: 'Write the tests' })
+    const others = [
+      rec('gone', 'local_gone', { title: 'Record the demo', parent: 'local_me' }),
+      rec('grand', 'local_grand', { title: 'Cut the video', parent: 'local_gone' }),
+    ]
+    const f = figsOf({ me: [1, 0], gone: [3, 0], grand: [1, 0] })
+    const deleted = (host: string) => (host === 'local_gone' ? 'deleted' : null)
+    const r = ranking(me, others, f, 10, false, deleted)
+    expect(r.rows.map(row => [row.depth, row.label, row.gone])).toEqual([
+      [0, 'Write the tests', null],
+      [1, 'Record the demo', 'deleted'],
+      [2, 'Cut the video', null],
+    ])
+    expect(r.rest).toEqual({ count: 0, points: 0, usd: 0 })
+    // with the one under it gone too, neither stays
+    const both = ranking(me, others, f, 10, false, () => 'archived')
+    expect(both.rows.map(row => row.label)).toEqual(['Write the tests'])
+    expect(both.rest).toEqual({ count: 2, points: 4, usd: 40 })
+  })
+
   test("a session's row shows its newest record's quota: the default after a reset, not the earlier record's", () => {
     const me = rec('me', 'local_me')
     // the earlier record: /budget 0.2%, then /budget +0.2%
@@ -789,5 +839,53 @@ describe('one app session, several records', () => {
       [0, 'Write the tests'],
       [1, 'Record the demo'],
     ])
+  })
+})
+
+
+describe("the sessions the desktop app archived or deleted", () => {
+  test('its folders of sessions are where the app keeps its data: on macOS under HOME, on Windows under APPDATA', () => {
+    expect(sessionsDirs('/Users/someone', undefined)).toEqual(['/Users/someone/Library/Application Support/Claude/claude-code-sessions'])
+    expect(sessionsDirs('/Users/someone/', '')).toEqual(['/Users/someone/Library/Application Support/Claude/claude-code-sessions'])
+    expect(sessionsDirs(undefined, 'C:\\Users\\someone\\AppData\\Roaming')).toEqual([
+      'C:\\Users\\someone\\AppData\\Roaming\\Claude\\claude-code-sessions',
+    ])
+    // a Windows shell with HOME set too: both are looked for, and the one there is read
+    expect(sessionsDirs('C:/Users/someone', 'C:\\Users\\someone\\AppData\\Roaming\\')).toHaveLength(2)
+    expect(sessionsDirs(undefined, undefined)).toEqual([])
+  })
+
+  test('the index lists the archived ones; a version it does not know lists none', () => {
+    const idx = (v: unknown, archived: unknown) => JSON.stringify({ v, archived })
+    expect(archivedFrom(idx(1, ['local_aaaa-1', 'local_bbbb-2']))).toEqual(['local_aaaa-1', 'local_bbbb-2'])
+    // what is not an app id is left out
+    expect(archivedFrom(idx(1, ['local_aaaa-1', 'aaaa-1', 7, null, 'local_../x']))).toEqual(['local_aaaa-1'])
+    for (const text of [idx(2, ['local_aaaa-1']), idx(1, 'local_aaaa-1'), '{"archived":["local_aaaa-1"]}', 'null', '[]']) {
+      expect(archivedFrom(text)).toBeNull()
+    }
+    // not JSON: perhaps caught half written, which the caller treats as a read that failed
+    for (const text of ['{"v":1,"archived":["local_aa', '']) expect(() => archivedFrom(text)).toThrow()
+  })
+
+  test("a deletion mark names the deleted session's app id", () => {
+    expect(deletedFrom('deleted_0c1d0000-0000-4000-8000-000000000003')).toBe('local_0c1d0000-0000-4000-8000-000000000003')
+    for (const name of ['local_0c1d0000-0000-4000-8000-000000000003.json', 'archived-sessions.idx', 'deleted_', 'deleted_../x', 'backlog']) {
+      expect(deletedFrom(name)).toBeNull()
+    }
+  })
+
+  test("one folder's marks: deleted wins over archived, and an index it cannot read marks none archived", () => {
+    const names = ['archived-sessions.idx', 'local_aaaa-1.json', 'deleted_bbbb-2', 'deleted_cccc-3', 'backlog']
+    const idx = JSON.stringify({ v: 1, archived: ['local_aaaa-1', 'local_cccc-3'] })
+    expect([...goneIn(names, idx)].sort()).toEqual([
+      ['local_aaaa-1', 'archived'],
+      ['local_bbbb-2', 'deleted'],
+      ['local_cccc-3', 'deleted'],
+    ])
+    expect([...goneIn(names, '{"v":2}')].sort()).toEqual([
+      ['local_bbbb-2', 'deleted'],
+      ['local_cccc-3', 'deleted'],
+    ])
+    expect(goneIn(['local_aaaa-1.json'], null).size).toBe(0)
   })
 })

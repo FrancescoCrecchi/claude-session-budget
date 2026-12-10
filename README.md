@@ -39,6 +39,11 @@ session budget ●●●○○○○○○○ 3.1% / 10% · weekly budget ●●
 The band shows up to six of them, fewer where it has less room, then how many
 more there are. It follows the figures with each request here and every minute.
 
+A session you archive or delete in the app leaves the band within a minute,
+and comes back if you unarchive it. Its use still counts in the week, and it
+is still held to its quota. One stays only to hold a session under it that you
+kept, its line ending ` · archived` or ` · deleted`.
+
 `/budget status` answers like this, for a session over its quota in dry run:
 
 > **This session has used its quota: 10.2% of 10%.** Dry run: it goes on.
@@ -77,6 +82,11 @@ that started it, as the band does. The other sessions get one line:
 with the ones it started under it, the tree that used more first. This session
 may show under the one that started it. Each session keeps its own quota: the
 sessions it started do not count toward it.
+
+The sessions archived or deleted in the app are left out of `/budget status`
+as they are of the band, and their use is in the line for the other sessions.
+`/budget status all` lists them in their place, marked `(archived)` or
+`(deleted)` after their name.
 
 One session in the desktop app is one line and one quota, however many times
 it was compacted into a continuation or cleared with `/clear`: each of those
@@ -183,6 +193,15 @@ shared out after the fact. Specifically:
   it only when something asks the app for it. The advisor's share of a request is
   an estimate.
 - **Only this computer.** Sessions on another machine are "elsewhere".
+- **Archived and deleted sessions come from the desktop app's own files.** In
+  each of the app's folders of sessions the mod reads the index of the
+  archived ones and the names of the small files the app leaves for the
+  deleted ones; it opens no session's record. It looks for that folder where
+  the app keeps it, `~/Library/Application Support/Claude` on macOS and
+  `%APPDATA%\Claude` on Windows: Claude Code does not tell a mod where it is.
+  An app whose data is elsewhere, a second instance for example, is not read,
+  and its sessions all show. None of this is documented: if the app changes
+  it, every session shows again. Outside the app, nothing is read.
 - **Which session started which comes from the desktop app's wording.** The app
   names the session that started a side session only in the last line of the
   first message it sends it. The mod reads that line (checked live with Claude

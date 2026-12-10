@@ -241,6 +241,34 @@ at the next turn. The row is requested.
   each, a meter with one as wide as a meter without. 0.4.9 draws full dots
   and empty ones only (the person's call), seen in the band the same day.
 
+## k. Archived and deleted sessions (0.4.11)
+
+- On 2026-12-10, in the data folder of a second instance of the desktop app:
+  one folder of sessions per account and organisation, each with a record per
+  session (`local_<uuid>.json`, a few hundred KB, conversation included), an
+  index `archived-sessions.idx` (`{"v":1,"archived":[…]}`, 10 KB) and a
+  13-byte `deleted_<uuid>` file per deleted session (a time in ms). The index
+  listed 221 ids, exactly the records whose `isArchived` is true. None of the
+  63 deletion marks had a record left, and a link in a surviving session to
+  a deleted one used `local_` and the mark's uuid: the mark names the app id.
+- The first build read the app's folder from `CLAUDE_CODE_EXECPATH` and, live,
+  found none (`gone archived=0 deleted=0` in every session, with 222 sessions
+  archived in the app). Claude Code sets that variable for the processes it
+  starts (it was in the Bash tool's environment) and not in its own: in the
+  CLI process's environment it was missing.
+- The second build read it from `CLAUDE_CODE_DESKTOP_SKILLS_PLUGIN_DIR`, which
+  `ps` shows in the environment the app started the CLI with. Live it logged
+  `folders=0 why=no-var`: the variable is gone from the CLI's environment by
+  the time a mod reads it (nor is it in the Bash tool's), as `ps` shows only
+  what a process started with. No variable left there names the app's folder.
+- So the mod looks where the app keeps its data by default (macOS:
+  `~/Library/Application Support/Claude`). The app there has the same layout:
+  one account folder, an index v1, records and deletion marks. A second
+  instance kept elsewhere is not read.
+- The engine's `$.fs` takes absolute paths; where a mod may go is an `fs.*`
+  hook's to say (2.1.334's types). Not yet seen live: a session archived, then
+  one deleted, leaving the band of the session that started it.
+
 ## Versions
 
 - Checks: the desktop app's Claude Code 2.1.330. Release: 2.1.334.

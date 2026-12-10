@@ -227,7 +227,7 @@ export function rankTable(ranks: readonly Row[]): string {
   const rows = ranks.map((r, i) => {
     const tree = before[i] ?? ''
     // listing every session, this one may stand under the one that started it
-    const label = (tree.startsWith(BLANK) ? GUARD : '') + tree + (r.isSelf ? '**This session** · ' : '') + escapeMd(r.label)
+    const label = (tree.startsWith(BLANK) ? GUARD : '') + tree + (r.isSelf ? '**This session** · ' : '') + escapeMd(r.label) + (r.gone ? ` (${r.gone})` : '')
     return `| ${label} | ${meter(r.points, r.limit)} | ${num(r.points)}% of ${num(r.limit)}% | ${fmt(r.usd, 'usd')} |`
   })
   return ['| Session | | Used | Cost |', '|---|---|---|---|', ...rows].join('\n')
@@ -236,9 +236,13 @@ export function rankTable(ranks: readonly Row[]): string {
 /** A session under this one, in the band above the prompt: how far under, its name, and what stands to its right. */
 export type BandLine = { depth: number; label: string; tail: string }
 
-/** What stands to the right of a session's name in the band: its share of the plan against its quota. */
+/**
+ * What stands to the right of a session's name in the band: its share of the
+ * plan against its quota, and whether the app archived or deleted it (one that
+ * stays only to hold a session under it).
+ */
 export function bandTail(r: Row): string {
-  return `${meter(r.points, r.limit)} ${num(r.points)}% / ${num(r.limit)}%${r.isOver ? ' · over quota' : ''}`
+  return `${meter(r.points, r.limit)} ${num(r.points)}% / ${num(r.limit)}%${r.isOver ? ' · over quota' : ''}${r.gone ? ` · ${r.gone}` : ''}`
 }
 
 /** What the band leaves out past its rows, as the tree's last line: the sessions `/budget status` lists. */

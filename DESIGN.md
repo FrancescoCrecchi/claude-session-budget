@@ -333,6 +333,42 @@ own hook. Claude reads the note under the mod's name.
   before, so its state at the end is never cut. Seeing who used what should
   need no command: the commands change a quota, and `/budget status` adds the
   costs and the rest of the computer's sessions.
+- *(added in 0.4.11)* **Archived and deleted sessions leave the band.** The
+  desktop app marks them in its folder of sessions, one per account and
+  organisation under `<app data>/claude-code-sessions/`: an index,
+  `archived-sessions.idx` (`{"v":1,"archived":["local_…"]}`), and an empty
+  `deleted_<uuid>` file for each deleted `local_<uuid>`, whose record it
+  removes. Seen on 2026-12-10: the index lists exactly the records flagged
+  archived, and no deletion mark has a record left. The app's data folder is
+  where the app keeps it by default: `$HOME/Library/Application Support/Claude`
+  on macOS, `%APPDATA%\Claude` on Windows (the app's name under the system's
+  folder for application data; macOS seen, Windows not). Nothing the engine
+  gives a mod names it. Claude Code sets `CLAUDE_CODE_EXECPATH` only for the
+  processes it starts, and the variables the app starts it with that hold the
+  path (`CLAUDE_CODE_DESKTOP_SKILLS_PLUGIN_DIR`) are gone from its environment
+  by the time a mod reads it: two builds of 0.4.11 tried them and found no
+  folder (`why=no-var`, seen on 2026-12-10). So an app kept elsewhere, such as
+  a second instance in a folder of its own, is not read: its sessions show,
+  as without the feature.
+  The mod reads every account's folder rather than finding its own: the
+  engine withholds the account from it (see Account), and an app id is in one
+  folder only. It keeps no folder's name and logs only how many sessions of
+  the store are archived and deleted and how many folders it read
+  (`gone archived=1 deleted=0 folders=1`), with no folder read why in a word
+  (`why=not-found`, `no-dirs`, `no-var`), and on an error the step and its
+  code (`gone failed list EACCES`), never a path, when that
+  changes. It reads them again at the minute's refresh, for a typed prompt or
+  a `/budget` command, and between those every 30 s at most, with the other
+  sessions' records; never at each model request. A read that fails keeps the
+  last set, so the lines do not leave and come back, and so does an index that
+  is not JSON (perhaps caught half written); an index of another version marks
+  none archived. `gone.ts` holds what is pure; `readGone` in
+  `register.tsx` the reads. In the band and `/budget status` such a session
+  is left out like one that used nothing, kept only to hold one under it
+  that stays, then marked. Its use goes to the line for the other sessions,
+  so the table still adds up. `/budget status all` keeps it in its place,
+  marked: it is the week's whole account. Nothing else changes: it counts in
+  the week and is held to its quota, since it may be unarchived.
 - *(removed in 0.4.0)* The pane of 0.1.0 to 0.3.1 and `/budget pane`. The band
   shows the same sessions unasked, and in the desktop app the pane was a tab to
   open and close. `/budget pane` now answers that it is gone.

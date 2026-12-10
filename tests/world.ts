@@ -80,7 +80,7 @@ function liveStore(on: On, store: Record<string, unknown>, fail: Fail) {
 }
 
 /** Switches a test turns on to make a part of the engine fail. */
-export type Fail = { store?: boolean; read?: boolean }
+export type Fail = { store?: boolean; read?: boolean; list?: boolean }
 
 /** What the engine beneath answers, beyond the defaults. */
 export type WorldOptions = {
@@ -144,7 +144,20 @@ export function world(
     }
   })
   on('settings.read', () => ({ value: { advisorModel: 'fable' } }))
-  on('fs.exists', (_, e) => ({ value: e.path in files }))
+  // a folder is there when a file is under it
+  on('fs.exists', (_, e) => ({ value: e.path in files || Object.keys(files).some(f => f.startsWith(e.path + '/')) }))
+  on('fs.list', (_, e) => {
+    if (fail.list) throw new Error('unlistable')
+    const dir = (e.path ?? '.') + '/'
+    const entries = new Map<string, 'file' | 'dir'>()
+    for (const f of Object.keys(files)) {
+      if (!f.startsWith(dir)) continue
+      const [name = '', ...more] = f.slice(dir.length).split('/')
+      entries.set(name, more.length > 0 ? 'dir' : 'file')
+    }
+    if (entries.size === 0) throw new Error(`no such folder: ${e.path}`)
+    return { value: [...entries].map(([name, kind]) => ({ name, kind, size: 0, mtimeMs: T0, isLink: false })) }
+  })
   on('fs.read', (_, e) => {
     if (fail.read) throw new Error('unreadable')
     const text = files[e.path] ?? ''

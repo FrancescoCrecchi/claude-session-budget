@@ -165,7 +165,7 @@ describe('labels', () => {
 
   test('a table cell escapes what markdown would read', () => {
     expect(t.escapeMd('a|b *c* _d_ `e` [f] <g> \\')).toBe('a\\|b \\*c\\* \\_d\\_ \\`e\\` \\[f\\] \\<g\\> \\\\')
-    expect(t.rankTable([{ label: 'api-server · ls | wc', points: 1, limit: 10, usd: 2, isSelf: false, depth: 0, isOver: false }])).toContain(
+    expect(t.rankTable([{ label: 'api-server · ls | wc', points: 1, limit: 10, usd: 2, isSelf: false, depth: 0, isOver: false, gone: null }])).toContain(
       '| api-server · ls \\| wc | ●○○○○○○○○○ | 1% of 10% | $2.00 |',
     )
   })
@@ -177,7 +177,7 @@ describe('labels', () => {
 })
 
 describe('the meter and the figures', () => {
-  const under = (points: number, limit: number) => t.bandTail({ label: 'x', points, limit, usd: 0, isSelf: false, depth: 1, isOver: points >= limit })
+  const under = (points: number, limit: number) => t.bandTail({ label: 'x', points, limit, usd: 0, isSelf: false, depth: 1, isOver: points >= limit, gone: null })
 
   test('the dots are full or empty, and a figure under one point has two decimals', () => {
     expect(under(0.03, 0.2)).toBe('●●○○○○○○○○ 0.03% / 0.2%')
@@ -276,7 +276,7 @@ describe('the line for the sessions left out', () => {
   })
 
   test('the sessions under this one are drawn as a tree in their names', () => {
-    const r = { label: 'web-app · record the demo', points: 1, limit: 10, usd: 6, isSelf: false, depth: 0, isOver: false }
+    const r = { label: 'web-app · record the demo', points: 1, limit: 10, usd: 6, isSelf: false, depth: 0, isOver: false, gone: null }
     const table = t.rankTable([{ ...r, isSelf: true, label: 'api-server' }, { ...r, depth: 1 }, { ...r, depth: 2 }, { ...r, depth: 1 }, { ...r, depth: 2 }])
     // the names are the first column, the meters the one after
     expect(table.split('\n')[0]).toBe('| Session | | Used | Cost |')
@@ -292,6 +292,11 @@ describe('the line for the sessions left out', () => {
     expect(t.rankTable([r, { ...r, isSelf: true, label: 'api-server', depth: 1 }]).split('\n')[3]).toContain('| └── **This session** · api-server |')
     // none under another: no tree
     expect(t.rankTable([r])).toContain('| web-app · record the demo |')
+    // one the app archived or deleted, after its name
+    expect(t.rankTable([{ ...r, gone: 'archived' }, { ...r, depth: 1, gone: 'deleted' }]).split('\n').slice(2)).toEqual([
+      '| web-app · record the demo (archived) | ●○○○○○○○○○ | 1% of 10% | $6.00 |',
+      '| └── web-app · record the demo (deleted) | ●○○○○○○○○○ | 1% of 10% | $6.00 |',
+    ])
   })
 })
 
@@ -323,7 +328,7 @@ describe('the tree under a session', () => {
 })
 
 describe('the band above the prompt', () => {
-  const r = { label: 'web-app · record the demo', points: 1.2, limit: 10, usd: 6, isSelf: false, depth: 1, isOver: false }
+  const r = { label: 'web-app · record the demo', points: 1.2, limit: 10, usd: 6, isSelf: false, depth: 1, isOver: false, gone: null }
 
   test('to the right of a session under this one: its meter against its quota', () => {
     expect(t.bandTail(r)).toBe('●○○○○○○○○○ 1.2% / 10%')
@@ -331,6 +336,11 @@ describe('the band above the prompt', () => {
 
   test('one past its quota says so at the end', () => {
     expect(t.bandTail({ ...r, points: 11, isOver: true })).toBe('●●●●●●●●●● 11% / 10% · over quota')
+  })
+
+  test('one the app archived or deleted, kept to hold one under it, says so at the end', () => {
+    expect(t.bandTail({ ...r, gone: 'archived' })).toBe('●○○○○○○○○○ 1.2% / 10% · archived')
+    expect(t.bandTail({ ...r, points: 11, isOver: true, gone: 'deleted' })).toBe('●●●●●●●●●● 11% / 10% · over quota · deleted')
   })
 
   test('the line for what the band leaves out', () => {

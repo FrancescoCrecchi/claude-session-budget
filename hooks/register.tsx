@@ -12,6 +12,7 @@ import type { BudgetLine, BudgetRow, BudgetUnder } from '../types'
 
 import { account, observeFable } from './lib/account'
 import { apply, HELP, parseArgs } from './lib/command'
+import { ARCHIVED_IDX, goneIn, sessionsDirs, type Gone } from './lib/gone'
 import { figures, type Figures } from './lib/points'
 import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
@@ -32,6 +33,8 @@ const OTHERS_TTL_MS = 5_000
 const REFRESH_EVERY_MS = 60_000
 const IDLE_MS = 8 * 24 * 3600 * 1000
 const PRUNE_EVERY_MS = 3600 * 1000
+/** How often the desktop app's marks of archived and deleted sessions are read again (gone.ts). */
+const GONE_EVERY_MS = 30_000
 /** Where the person's own words come from: the prompt box, an SDK host, remote control. */
 const PERSON = new Set(['composer', 'sdk', 'bridge'])
 const STORE_FILE = `plugins/store/${NAME}`
@@ -69,6 +72,12 @@ let transcript: string | null = null
 let titleSeen = 0
 /** The last error a refresh met, logged once; while refreshes fail, nothing is stopped. */
 let refreshError = ''
+/** The sessions of the store the desktop app archived or deleted, by app id; the last set read well. */
+let gone = new Map<string, Gone>()
+let goneAt: number | null = null
+let goneLogged = ''
+/** How many of the app's folders of sessions that read found. */
+let goneFolders = 0
 
 /** The settings as they stand now: block_pct, or the default set with `/budget default`. */
 function eff(): Config {
@@ -280,6 +289,11 @@ async function decide($: EngineInterface, rec: Rec, force: boolean, quiet: boole
       defaultPct = pct
       changed = true
     }
+    // a /budget status just after a session was archived: the marks are read again
+    if (force || goneAt === null || now - goneAt >= GONE_EVERY_MS) {
+      goneAt = now
+      await readGone($, rec)
+    }
   }
   figs = figures([...others, rec], now, { sid: rec.sid, account: rec.account })
   // the quota is measured with the session's earlier records (twins.ts); the ranking reads each record's own
@@ -293,6 +307,74 @@ async function decide($: EngineInterface, rec: Rec, force: boolean, quiet: boole
   }
   return v
 }
+
+/**
+ * Which sessions of the store the desktop app archived or deleted, from its
+ * marks in each of its folders of sessions (gone.ts). Only in the app. A read
+ * that fails keeps the last set, so the band does not lose and find them
+ * again; a format this version cannot read gives none. The log says how many,
+ * never which or where.
+ */
+async function readGone($: EngineInterface, rec: Rec) {
+  if (rec.host === null) return
+  // with no folder read, why: the log says it in a word, never a path
+  let why = ''
+  let step = 'env'
+  try {
+    // where the app keeps it by default: Claude Code names it to the processes it starts
+    // (CLAUDE_CODE_EXECPATH), and to a mod nothing
+    const candidates = sessionsDirs(await $.env.get('HOME'), await $.env.get('APPDATA'))
+    const found = new Map<string, Gone>()
+    let folders = 0
+    step = 'exists'
+    const roots: string[] = []
+    for (const dir of candidates) if (await $.fs.exists(dir)) roots.push(dir)
+    if (candidates.length === 0) why = 'no-var'
+    else if (roots.length === 0) why = 'not-found'
+    step = 'list'
+    for (const root of roots) {
+      const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/'
+      for (const account of await $.fs.list(root)) {
+        if (account.kind !== 'dir') continue
+        for (const org of await $.fs.list(root + sep + account.name)) {
+          if (org.kind !== 'dir') continue
+          const dir = root + sep + account.name + sep + org.name
+          folders++
+          const names = (await $.fs.list(dir)).map(e => e.name)
+          step = 'read'
+          const idx = names.includes(ARCHIVED_IDX) ? await $.fs.read(dir + sep + ARCHIVED_IDX) : null
+          step = 'list'
+          for (const [id, kind] of goneIn(names, typeof idx === 'string' ? idx : null)) found.set(id, kind)
+        }
+      }
+    }
+    if (roots.length > 0 && folders === 0) why = 'no-dirs'
+    // only the sessions of the store: the rest of the app's are no business of the mod's
+    const hosts = new Set(others.map(r => r.host))
+    gone = new Map([...found].filter(([id]) => hosts.has(id)))
+    goneFolders = folders
+  } catch (err) {
+    // what failed and its code (EACCES, ENOENT, ...), not its message, which may hold a path
+    const code = err && typeof err === 'object' && 'code' in err && typeof err.code === 'string' ? err.code : 'error'
+    const note = `failed ${step} ${/^[A-Za-z_]{1,20}$/.test(code) ? code : 'error'}`
+    if (note !== goneLogged) {
+      goneLogged = note
+      await logLine($, 'gone', note)
+    }
+    return
+  }
+  const kinds = [...gone.values()]
+  // folders=0: nothing is hidden; `why` says what was missing
+  const note =
+    `archived=${kinds.filter(k => k === 'archived').length} deleted=${kinds.filter(k => k === 'deleted').length} folders=${goneFolders}` +
+    (why ? ` why=${why}` : '')
+  if (note !== goneLogged) {
+    goneLogged = note
+    await logLine($, 'gone', note)
+  }
+}
+
+const goneOf = (host: string): Gone | null => gone.get(host) ?? null
 
 /**
  * The one place `current` changes, whoever computed the view: a count, the
@@ -398,7 +480,7 @@ async function readCard($: EngineInterface, result: unknown) {
 function statusReply(v: View, extra: number, all: boolean): string {
   const status = t.statusText(v, extra, mode !== 'enforce')
   if (!figs || !rec) return status
-  const r = ranking(rec, others, figs, eff().blockPct, all)
+  const r = ranking(rec, others, figs, eff().blockPct, all, goneOf)
   const rest = r.rest ? t.restText(r.rest.count, r.rest.points, r.rest.usd) : ''
   return [status, t.rankTable(r.rows), rest, t.footText(figs.bars.all)].filter(Boolean).join('\n\n')
 }
@@ -406,7 +488,7 @@ function statusReply(v: View, extra: number, all: boolean): string {
 /** The sessions this one started in the desktop app (and theirs), in tree order, as lines under its row. */
 function bandLines(): BudgetUnder[] {
   if (!figs || !rec) return []
-  return ranking(rec, others, figs, eff().blockPct, false)
+  return ranking(rec, others, figs, eff().blockPct, false, goneOf)
     .rows.filter(r => r.depth > 0)
     .map(r => ({ depth: r.depth, label: r.label, tail: t.bandTail(r), isOver: r.isOver }))
 }
