@@ -1,11 +1,12 @@
 # session-budget
 
-A Claude Code mod that gives each session a share of your plan's weekly limit,
-and stops the session when it has used it.
+Stop one Claude Code session from eating your week.
 
 Run five sessions in parallel and one of them can quietly eat a third of your
-week. This mod watches every model request of every session on your computer,
-works out how much of the plan's weekly bar each session moved, and:
+week. session-budget is a Claude Code mod that gives each session a quota of
+your plan's weekly limit and stops it there. It watches every model request of
+every session on your computer, works out how much of the plan's weekly bar
+each session moved, and:
 
 - warns a session at 5% of the week and stops it at 10% (both configurable);
 - stops every session once the week reaches 90%, keeping the last 10% for
