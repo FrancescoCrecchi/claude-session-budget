@@ -369,7 +369,7 @@ export function moreText(count: number, pts: number, usd: number): string {
 /** `/budget status` once the pane is open: where the other sessions are. */
 export function paneNote(s: Style = MD): string {
   return (
-    `The sessions on this computer this week, with their cost, are in the ${s.b('Session budget')} pane, ` +
+    `The sessions on this computer this week, with their cost, are in the ${s.b('session-budget')} pane, ` +
     `updated as they go. To list them here: ${s.code('/budget status all')}.`
   )
 }

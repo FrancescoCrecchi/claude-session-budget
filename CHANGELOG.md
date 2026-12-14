@@ -4,12 +4,13 @@
 
 ### Added
 
-- `/budget status` opens the **Session budget** pane again, as 0.3.0 did. It
+- `/budget status` opens the session-budget pane again, as 0.3.0 did. It
   shows what the band above the prompt has no room for: the week and when it
   resets, then every session on this computer this week, one line each, each
   under the one that started it, with its share against its quota and its
   cost, this session's tree first; then where the week's points went. It
-  follows each request and the minute's refresh. In the terminal it is drawn
+  follows each request and the minute's refresh. In the desktop app it opens
+  as a tab beside the chat, the same tab each time; in the terminal it is drawn
   above the prompt, up to 30 lines; where it has less room this session's tree
   stays in view and the last line says how many more there are. Esc at an
   empty prompt closes it. `/budget pane` opens it too.

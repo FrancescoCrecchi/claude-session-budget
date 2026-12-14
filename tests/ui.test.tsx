@@ -93,7 +93,7 @@ test("the person's /budget status opens the pane, and the reply keeps to this se
   const r = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
   expect(w.opened).toEqual(['budget'])
   expect(r.text).toContain('**This session: 0.67% of its 10% quota.**')
-  expect(r.text).toContain('are in the **Session budget** pane')
+  expect(r.text).toContain('are in the **session-budget** pane')
   expect(r.text).not.toContain('| Session |')
   // the pane lists every session this week, the one this session did not start too, with its cost
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -147,7 +147,7 @@ test('/budget status again, and /budget pane, open the same pane', async ($, on)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   for (const args of ['status', '', 'pane', 'pane all']) {
     const r = await $.command.run({ command: 'budget', args, origin: PERSON, presentation: PRESENTATION })
-    expect(r.text).toContain('Session budget')
+    expect(r.text).toContain('**session-budget** pane')
   }
   expect(w.opened).toEqual(['budget', 'budget', 'budget', 'budget'])
 })
@@ -157,7 +157,7 @@ test('where no pane is drawn, /budget status answers whole in the chat', async (
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const r = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
   expect(r.text).toContain('| Session | | Used | Cost |\n|---|---|---|---|\n| **This session** · work | ●●●○○○○○○○ | 3% of 10% | $40.00 |')
-  expect(r.text).not.toContain('Session budget** pane')
+  expect(r.text).not.toContain('session-budget** pane')
 })
 
 test('/budget status all, or /budget status from the model or another session, answers in the chat and opens no pane', async ($, on) => {

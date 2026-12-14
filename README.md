@@ -49,12 +49,14 @@ and comes back if you unarchive it. Its use still counts in the week, and it
 is still held to its quota. One stays only to hold a session under it that you
 kept, its line ending ` · archived` or ` · deleted`.
 
-`/budget status` opens the **Session budget** pane: the week, then every
+`/budget status` opens the session-budget pane: the week, then every
 session on this computer this week, one line each, each under the one that
 started it, with its share of the week against its quota and its cost (this
 session's tree first), then where the week's points went. It follows them with
-each request here and every minute. In the terminal it is drawn above the
-prompt, up to 30 lines, and Esc at an empty prompt closes it:
+each request here and every minute. In the desktop app it opens as a tab
+beside the chat, "Plugin session-budget"; in the terminal it is drawn above the
+prompt, up to 30 lines, and Esc at an empty prompt closes it. Running
+`/budget status` again brings back the same pane:
 
 ```
 The week: 55% used of the 90% all sessions share, 35 points left · resets in 2 d 12 h
@@ -160,7 +162,7 @@ in the plugin's settings once its figures look right to you.
 
 | Command | What it does |
 |---|---|
-| `/budget` or `/budget status` | This session's usage and quota, and the Session budget pane: every session on this computer this week, with its cost, updated as they go |
+| `/budget` or `/budget status` | This session's usage and quota, and the session-budget pane: every session on this computer this week, with its cost, updated as they go |
 | `/budget status all` | Every session on this computer this week, in the chat |
 | `/budget 25%` | Sets this session's quota to 25% of the week |
 | `/budget +5%` | Adds 5 points for this week. With the week full, it takes them from the reserve |

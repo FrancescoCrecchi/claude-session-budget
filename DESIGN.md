@@ -436,7 +436,12 @@ own hook. Claude reads the note under the mod's name.
   terminal (2.1.316 at 100 and 150 columns): the reply and the pane in under
   0.2 s, one frame after a second `/budget status`, Esc closes it, 20 sessions
   drawn one a line. At 80 columns the pane's body is 76 wide, the width the
-  tests lay the lines out to.
+  tests lay the lines out to. Checked live in the desktop app (2.1.334): it
+  opens as a tab beside the chat, which the app names "Plugin
+  session-budget" whatever title the open gives (so the reply names the pane
+  so), the lines in columns as in the terminal, the figures moving after the
+  open; a second `/budget status` keeps the one tab, where 0.3.1 had a tab
+  each time.
 - **Warnings and blocks** appear as notices the model never reads
   (`$.session.append` with `type: "system"`).
 
