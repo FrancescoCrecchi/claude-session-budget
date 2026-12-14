@@ -29,7 +29,9 @@ In the desktop app, the sessions this one started show under its row, and the
 ones they started under them, drawn as `tree` draws a folder: each by its
 name, then its share of the week against its own quota. One that has used
 nothing this week shows at 0%; the mod knows a session once it has run in it,
-and forgets one idle for 8 days.
+and forgets one idle for 8 days. A side session started before the mod was
+installed, or reopened later, is linked when it next runs, from the first
+message at the start of its transcript.
 
 ```
 session budget ●●●○○○○○○○ 3.1% / 10% · weekly budget ●●●●●●○○○○ 55 / 90% · dry run

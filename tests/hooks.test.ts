@@ -252,6 +252,32 @@ test('a side session records its own id and the one of the session that started 
   expect(w.logs.join('\n')).toContain(`parent ${PARENT} (sdk)`)
 })
 
+/** A transcript's first lines: the engine's note, then the first message, as the app sends a side session its brief. */
+const transcriptOf = (first: string) =>
+  [
+    JSON.stringify({ type: 'user', isMeta: true, message: { role: 'user', content: '<local-command-caveat>x</local-command-caveat>' } }),
+    JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: first }] } }),
+    JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'On it.' }] } }),
+  ].join('\n') + '\n'
+
+test('a side session resumed in a later process is linked from the first message in its transcript', async ($, on) => {
+  const store: Record<string, unknown> = {}
+  const w = world(on, store, { [TRANSCRIPT]: transcriptOf(BRIEF) }, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ host: CHILD, parent: PARENT })
+  expect(w.logs.join('\n')).toContain(`parent ${PARENT} (transcript)`)
+  // a later message, now the first this process sees, changes nothing
+  await $.prompt.submit({ text: 'and the third one', origin: PERSON, wait: false })
+  expect(store[`s:${SID}`]).toMatchObject({ parent: PARENT })
+})
+
+test("a session whose transcript opens with the person's own message is linked to none", async ($, on) => {
+  const store: Record<string, unknown> = {}
+  world(on, store, { [TRANSCRIPT]: transcriptOf('fix the login bug') }, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ host: CHILD, parent: null })
+})
+
 test('only the first message names the parent, and only as a person', async ($, on) => {
   const store: Record<string, unknown> = {}
   world(on, store, {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })

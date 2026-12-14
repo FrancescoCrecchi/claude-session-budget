@@ -248,6 +248,17 @@ refused; a delivery entering a stopped session and stopping at its first step.
   seen, as if it had not been linked). Listing every session still leaves
   out the ones that used nothing, or it would list every session of the
   last 8 days (`IDLE_MS`, how long a record is kept).
+  *(changed in 0.4.11)* **A side session reopened in a later process is
+  linked from its transcript.** The link came only from the first message
+  `prompt.submit` saw, so a side session resumed in a new process, or started
+  before the mod was installed, stayed unlinked: seen on 2026-12-14, a side
+  session from November reopened under 0.4.11 was in no tree. Now, while a
+  session in the app has no parent, the mod reads the start of its transcript
+  once (`readParent`, at most 1 MB: a brief that carries its background was
+  180 KB), takes the first `user` line that is not an engine note
+  (`firstMessageFrom`) and reads the app's notes line from it as before. The
+  transcript's first line is the app's brief to a side session; for any other
+  session it names no parent.
   *(changed in 0.4.0)* The ranking is built in `ranking.ts`, one line per app
   session, and the band above the prompt draws its lines below this session's.
   *(changed in 0.4.3)* The table's first column is the name, and the meter

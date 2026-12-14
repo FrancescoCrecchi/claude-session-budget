@@ -3,7 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { account, observeFable, type Step } from '../hooks/lib/account'
 import { apply, parseArgs } from '../hooks/lib/command'
-import { asHostId, briefTask, family, forest, parentFrom, titleFrom, withoutBrief } from '../hooks/lib/lineage'
+import { asHostId, briefTask, family, firstMessageFrom, forest, parentFrom, titleFrom, withoutBrief } from '../hooks/lib/lineage'
 import { archivedFrom, deletedFrom, goneIn, sessionsDirs } from '../hooks/lib/gone'
 import { figures, type Figures } from '../hooks/lib/points'
 import { dataDirFor } from '../hooks/lib/paths'
@@ -913,5 +913,26 @@ describe("the sessions the desktop app archived or deleted", () => {
       ['local_cccc-3', 'deleted'],
     ])
     expect(goneIn(['local_aaaa-1.json'], null).size).toBe(0)
+  })
+})
+
+describe("a transcript's first message", () => {
+  const user = (content: unknown, extra: object = {}) => JSON.stringify({ type: 'user', ...extra, message: { role: 'user', content } })
+  test("is the first user line that is not the engine's note, as text", () => {
+    const lines = [
+      JSON.stringify({ type: 'summary', summary: 'x' }),
+      user('<local-command-caveat>x</local-command-caveat>', { isMeta: true }),
+      user([{ type: 'text', text: 'Task:' }, { type: 'image', source: {} }, { type: 'text', text: 'Fix it.' }]),
+      user('a later one'),
+    ]
+    expect(firstMessageFrom(lines.join('\n'))).toBe('Task:\nFix it.')
+    expect(firstMessageFrom(user('fix the login bug'))).toBe('fix the login bug')
+  })
+
+  test('none when the part read cuts it, holds none, or it has no text', () => {
+    expect(firstMessageFrom(user('fix the login bug').slice(0, 30))).toBeNull()
+    expect(firstMessageFrom(JSON.stringify({ type: 'assistant', message: { content: 'user' } }))).toBeNull()
+    expect(firstMessageFrom(user([{ type: 'image', source: {} }]))).toBeNull()
+    expect(firstMessageFrom('')).toBeNull()
   })
 })

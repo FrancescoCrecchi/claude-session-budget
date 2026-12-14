@@ -17,7 +17,7 @@ import { figures, type Figures } from './lib/points'
 import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
 import { asDefault, DEFAULT_KEY, DEFAULTS, view, withDefault, type Config, type View } from './lib/quota'
-import { asHostId, briefTask, parentFrom, TITLE_TAIL, titleFrom } from './lib/lineage'
+import { asHostId, briefTask, firstMessageFrom, parentFrom, TITLE_TAIL, titleFrom } from './lib/lineage'
 import { ranking } from './lib/ranking'
 import { asRec, isBrokenRec, newRec, switchAccount, type Rec } from './lib/record'
 import * as t from './lib/text'
@@ -35,6 +35,11 @@ const IDLE_MS = 8 * 24 * 3600 * 1000
 const PRUNE_EVERY_MS = 3600 * 1000
 /** How often the desktop app's marks of archived and deleted sessions are read again (gone.ts). */
 const GONE_EVERY_MS = 30_000
+/**
+ * How much of the transcript's start is read for its first message (`readParent`): a brief that carries
+ * the background can be large, 180 KB seen.
+ */
+const HEAD_BYTES = 1024 * 1024
 /** Where the person's own words come from: the prompt box, an SDK host, remote control. */
 const PERSON = new Set(['composer', 'sdk', 'bridge'])
 const STORE_FILE = `plugins/store/${NAME}`
@@ -76,6 +81,8 @@ let refreshError = ''
 let gone = new Map<string, Gone>()
 let goneAt: number | null = null
 let goneLogged = ''
+/** The transcript's first message was read for the session that started this one: once a process. */
+let parentRead = false
 /** How many of the app's folders of sessions that read found. */
 let goneFolders = 0
 
@@ -228,6 +235,36 @@ async function readTitle($: EngineInterface) {
     }
   } catch {
     // no title: the label stays the folder and the first message
+  }
+}
+
+/**
+ * The session that started this one, for a side session resumed in a later
+ * process than the one that sent its first message: `prompt.submit` sees only
+ * the messages of this process, so the link is read from the first message at
+ * the transcript's start, once. A side session from before the mod was
+ * installed is linked so too.
+ */
+async function readParent($: EngineInterface) {
+  if (!rec || parentRead || rec.parent !== null || rec.host === null) return
+  try {
+    if (transcript === null) transcript = (await $.session.info()).transcriptPath || ''
+    if (!transcript) return
+    const { size } = await $.fs.stat(transcript)
+    if (size === 0) return
+    const text = await $.fs.read(transcript, { offset: 0, length: Math.min(size, HEAD_BYTES) })
+    const first = firstMessageFrom(typeof text === 'string' ? text : '')
+    // no first message yet: it comes by `prompt.submit`; past the part read, none ever
+    if (first === null && size < HEAD_BYTES) return
+    parentRead = true
+    const parent = first === null ? null : parentFrom(first)
+    if (parent && parent !== rec.host && rec.parent === null) {
+      rec.parent = parent
+      save($)
+      await logLine($, 'parent', `${parent} (transcript)`)
+    }
+  } catch {
+    // unlinked: the session shows in no tree but its own
   }
 }
 
@@ -532,6 +569,7 @@ export const register: Register = (on, options) => {
       // fail open: a mod that cannot load its record counts nothing and stops nothing
     }
     if (!rec) return out
+    await readParent($)
     try {
       await settle($) // a session already over its quota hears it now
     } catch {
@@ -540,6 +578,7 @@ export const register: Register = (on, options) => {
     try {
       $.clock.every(REFRESH_EVERY_MS, () => {
         void readTitle($)
+          .then(() => readParent($))
           .then(() => refresh($, true))
           .then(() => paint($))
           .catch(() => undefined)

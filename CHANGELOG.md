@@ -28,6 +28,13 @@ is still held to its quota.
   they had. `/budget status all` still lists only the sessions that used some
   of the week.
 
+### Fixed
+
+- A side session reopened in a later process, or started before the mod was
+  installed, was linked to no session: the link came only from the first
+  message the mod saw sent. It is now read from the first message at the
+  start of the session's transcript, once.
+
 ## 0.4.10 (2026-12-07)
 
 ### Fixed

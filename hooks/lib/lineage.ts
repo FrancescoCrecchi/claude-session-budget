@@ -30,6 +30,37 @@ export function parentFrom(text: string): string | null {
   return found
 }
 
+/**
+ * The text of a transcript's first message, from the start of its JSONL: the
+ * first `user` line that is not one of the engine's own notes. Null when the
+ * part read holds none whole, or when it holds no text.
+ */
+export function firstMessageFrom(jsonl: string): string | null {
+  for (const line of jsonl.split('\n')) {
+    if (!line.includes('"user"')) continue
+    let entry: unknown
+    try {
+      entry = JSON.parse(line)
+    } catch {
+      // the line the read cut, or not one of the transcript's
+      continue
+    }
+    if (!entry || typeof entry !== 'object') continue
+    const e = entry as { type?: unknown; isMeta?: unknown; message?: { content?: unknown } }
+    if (e.type !== 'user' || e.isMeta === true) continue
+    const content = e.message?.content
+    if (typeof content === 'string') return content
+    if (!Array.isArray(content)) return null
+    const texts = content.flatMap(part =>
+      part && typeof part === 'object' && (part as { type?: unknown }).type === 'text' && typeof (part as { text?: unknown }).text === 'string'
+        ? [(part as { text: string }).text]
+        : [],
+    )
+    return texts.length > 0 ? texts.join('\n') : null
+  }
+  return null
+}
+
 /** How the app opens a side session's first message: what the session that started it says it needs to know. */
 const BRIEF_START = 'Background (from the session that started this one):'
 
