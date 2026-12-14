@@ -12,7 +12,7 @@ import type { BudgetLine, BudgetRow, BudgetUnder } from '../types'
 
 import { account, observeFable } from './lib/account'
 import { apply, HELP, parseArgs } from './lib/command'
-import { ARCHIVED_IDX, goneIn, sessionsDirs, type Gone } from './lib/gone'
+import { ARCHIVED_IDX, goneIn, recordName, sessionsDirs, spawnedFrom, type Gone } from './lib/gone'
 import { figures, type Figures } from './lib/points'
 import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
@@ -85,6 +85,14 @@ let goneLogged = ''
 let parentRead = false
 /** How many of the app's folders of sessions that read found. */
 let goneFolders = 0
+/**
+ * The session that started each of the store's sessions, by app id, from the
+ * app's record of it: read once a process for each one that has no parent
+ * (null: nothing started it). Kept here, not in the other session's record,
+ * which only that session writes.
+ */
+const spawned = new Map<string, string | null>()
+let linkedLogged = -1
 
 /** The settings as they stand now: block_pct, or the default set with `/budget default`. */
 function eff(): Config {
@@ -357,6 +365,11 @@ async function readGone($: EngineInterface, rec: Rec) {
   // with no folder read, why: the log says it in a word, never a path
   let why = ''
   let step = 'env'
+  // the sessions of the store with no parent, this one too, whose app record has not been read yet
+  const linked = new Set([...others, rec].filter(r => r.parent !== null).map(r => r.host))
+  const unread = new Set(
+    [...others, rec].flatMap(r => (r.host !== null && r.parent === null && !linked.has(r.host) && !spawned.has(r.host) ? [r.host] : [])),
+  )
   try {
     // where the app keeps it by default: Claude Code names it to the processes it starts
     // (CLAUDE_CODE_EXECPATH), and to a mod nothing
@@ -382,6 +395,17 @@ async function readGone($: EngineInterface, rec: Rec) {
           const idx = names.includes(ARCHIVED_IDX) ? await $.fs.read(dir + sep + ARCHIVED_IDX) : null
           step = 'list'
           for (const [id, kind] of goneIn(names, typeof idx === 'string' ? idx : null)) found.set(id, kind)
+          for (const host of unread) {
+            if (!names.includes(recordName(host))) continue
+            try {
+              const text = await $.fs.read(dir + sep + recordName(host))
+              const parent = spawnedFrom(typeof text === 'string' ? text : '')
+              // one not read whole is read again at the next pass
+              if (parent !== undefined) spawned.set(host, parent === host ? null : parent)
+            } catch {
+              // unread: the session stays where its own record puts it
+            }
+          }
         }
       }
     }
@@ -400,6 +424,12 @@ async function readGone($: EngineInterface, rec: Rec) {
     }
     return
   }
+  await linkSelf($, rec)
+  const links = [...spawned.values()].filter(p => p !== null).length
+  if (links !== linkedLogged) {
+    linkedLogged = links
+    await logLine($, 'linked', `${links} from the app's records`)
+  }
   const kinds = [...gone.values()]
   // folders=0: nothing is hidden; `why` says what was missing
   const note =
@@ -412,6 +442,23 @@ async function readGone($: EngineInterface, rec: Rec) {
 }
 
 const goneOf = (host: string): Gone | null => gone.get(host) ?? null
+
+/** This session, with no parent of its own yet: the app's record names the one that started it. Its own record is this session's to write. */
+async function linkSelf($: EngineInterface, rec: Rec) {
+  const parent = rec.host === null || rec.parent !== null ? null : (spawned.get(rec.host) ?? null)
+  if (parent === null) return
+  rec.parent = parent
+  save($)
+  await logLine($, 'parent', `${parent} (app)`)
+}
+
+/** The other sessions with the parents the app's records name, for the ones whose own record has none. */
+function withLinks(recs: readonly Rec[]): Rec[] {
+  return recs.map(r => {
+    const parent = r.parent === null && r.host !== null ? spawned.get(r.host) : null
+    return parent ? { ...r, parent } : r
+  })
+}
 
 /**
  * The one place `current` changes, whoever computed the view: a count, the
@@ -517,7 +564,7 @@ async function readCard($: EngineInterface, result: unknown) {
 function statusReply(v: View, extra: number, all: boolean): string {
   const status = t.statusText(v, extra, mode !== 'enforce')
   if (!figs || !rec) return status
-  const r = ranking(rec, others, figs, eff().blockPct, all, goneOf)
+  const r = ranking(rec, withLinks(others), figs, eff().blockPct, all, goneOf)
   const rest = r.rest ? t.restText(r.rest.count, r.rest.points, r.rest.usd) : ''
   return [status, t.rankTable(r.rows), rest, t.footText(figs.bars.all)].filter(Boolean).join('\n\n')
 }
@@ -525,7 +572,7 @@ function statusReply(v: View, extra: number, all: boolean): string {
 /** The sessions this one started in the desktop app (and theirs), in tree order, as lines under its row. */
 function bandLines(): BudgetUnder[] {
   if (!figs || !rec) return []
-  return ranking(rec, others, figs, eff().blockPct, false, goneOf)
+  return ranking(rec, withLinks(others), figs, eff().blockPct, false, goneOf)
     .rows.filter(r => r.depth > 0)
     .map(r => ({ depth: r.depth, label: r.label, tail: t.bandTail(r), isOver: r.isOver }))
 }

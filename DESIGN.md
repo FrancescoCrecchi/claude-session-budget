@@ -259,6 +259,24 @@ refused; a delivery entering a stopped session and stopping at its first step.
   (`firstMessageFrom`) and reads the app's notes line from it as before. The
   transcript's first line is the app's brief to a side session; for any other
   session it names no parent.
+  *(changed in 0.4.11)* **And from the app's record of each session.** The
+  transcript links a side session only once it runs again, and the person
+  asked for them to be linked without that. The app's record of a session,
+  `local_<uuid>.json` in its folder of sessions (gone.ts), names the session
+  that started it: `spawnedFrom.sessionId` (seen on 2026-12-14 in 25 of 402
+  records, the side sessions and the `/btw` questions; anywhere in the file,
+  158 KB at the median). In `readGone`, for each session of the store, this
+  one too, with no parent in any of its records, the mod reads that record
+  once a process and keeps that one field, in memory (`spawned`). The tree
+  (`withLinks`) uses it for the others; their records are theirs to write
+  (Store: one writer per key). This session's own record takes it
+  (`linkSelf`, logged `parent <id> (app)`). A record caught half written is
+  read again at the next pass. The log says how many links it found
+  (`linked 3 from the app's records`). It is the only part of a record the
+  mod reads, and only of a session it already counts: a session it has never
+  seen (idle for 8 days, or not run since the mod was installed) stays
+  unknown, as finding it would mean reading every record. The transcript's
+  link stays for an app whose folder the mod does not read.
   *(changed in 0.4.0)* The ranking is built in `ranking.ts`, one line per app
   session, and the band above the prompt draws its lines below this session's.
   *(changed in 0.4.3)* The table's first column is the name, and the meter

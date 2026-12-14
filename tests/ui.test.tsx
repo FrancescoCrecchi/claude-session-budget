@@ -309,6 +309,65 @@ test('a session this one started that used nothing this week shows in the band a
   await ui.unmount()
 })
 
+/** The app's record of a session: what its `spawnedFrom` says started it. */
+const appRecord = (from: string | null) => JSON.stringify({ title: 'x', cwd: '/work', ...(from ? { spawnedFrom: { sessionId: from, taskId: 't' } } : {}) })
+
+/** The store with a session this one started whose own record names no parent: reopened, say, after it was started. */
+function unlinkedKid(): Record<string, unknown> {
+  const store = linked()
+  store['s:sid-kid-0002'] = { ...other('sid-kid-0002', '/home/someone/web-app', 'record the demo', 1), host: 'local_kid-2', parent: null }
+  return store
+}
+
+test("a session this one started is in its tree from the app's record of it, though its own record names no parent", async ($, on) => {
+  const store = unlinkedKid()
+  const files = { ...appFiles([]), [`${FOLDER}/local_kid-2.json`]: appRecord('local_me-1') }
+  const w = world(on, store, files, () => 500, true, APP_ENV)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  const lines = (await ui.findAll({ type: 'Text' })).map(l => l.text)
+  expect(lines).toHaveLength(3)
+  expect(lines.join('\n')).toContain('web-app · record the demo')
+  // not with the rest any more: only the session no one here started is
+  expect(await budget($, 'status')).toContain('The 1 other session on this computer')
+  // the link is this session's to know; the other's record is the other's to write
+  expect((store['s:sid-kid-0002'] as { parent: unknown }).parent).toBeNull()
+  expect(w.logs.filter(l => l.includes(' linked '))).toEqual([expect.stringMatching(/ linked 1 from the app's records$/)])
+  await ui.unmount()
+})
+
+test("without the app's record of it, a session that names no parent is not in the tree", async ($, on) => {
+  world(on, unlinkedKid(), appFiles([]), () => 500, true, APP_ENV)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  expect(await ui.findAll({ type: 'Text' })).toHaveLength(2)
+  expect(await budget($, 'status')).toContain('The 2 other sessions on this computer')
+  await ui.unmount()
+})
+
+test("a record caught half written is read again, and links the session at the next pass", async ($, on) => {
+  const files = { ...appFiles([]), [`${FOLDER}/local_kid-2.json`]: '{"title":"x","spawnedFrom":{"sessionId":"local_me' }
+  const w = world(on, unlinkedKid(), files, () => 500, true, APP_ENV)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  expect(await ui.findAll({ type: 'Text' })).toHaveLength(2)
+  files[`${FOLDER}/local_kid-2.json`] = appRecord('local_me-1')
+  await w.clock.advance(60_000)
+  expect(await ui.findAll({ type: 'Text' })).toHaveLength(3)
+  await ui.unmount()
+})
+
+test("a session the app's record says another started records that parent itself", async ($, on) => {
+  const store: Record<string, unknown> = {
+    's:sid-dad-0001': { ...other('sid-dad-0001', '/home/someone/api-server', 'plan the release', 3), host: 'local_me-1', parent: null },
+  }
+  const files = { ...appFiles([]), [`${FOLDER}/local_kid-2.json`]: appRecord('local_me-1') }
+  const w = world(on, store, files, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_kid-2' } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  expect(store[`s:${SID}`]).toMatchObject({ host: 'local_kid-2', parent: 'local_me-1' })
+  expect(w.logs.join('\n')).toContain('parent local_me-1 (app)')
+})
+
 test('the band shows as many as it has room for, then how many more', async ($, on) => {
   const store: Record<string, unknown> = { [`s:${SID}`]: { ...overQuota(2), host: 'local_me-1', parent: null } }
   for (let i = 1; i <= 8; i++) {

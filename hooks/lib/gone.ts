@@ -58,3 +58,25 @@ export function goneIn(names: readonly string[], idx: string | null): Map<string
 
 /** The name of the index in a folder of sessions. */
 export const ARCHIVED_IDX = 'archived-sessions.idx'
+
+/** The name of the app's record of a session, in its folder of sessions. */
+export const recordName = (host: string) => `${host}.json`
+
+/**
+ * The session that started this one, from the app's record of it
+ * (`local_<uuid>.json`): its `spawnedFrom.sessionId`, the one field read; null
+ * for a session nothing started. Undefined for text that is not JSON, perhaps
+ * caught half written, to read again later.
+ */
+export function spawnedFrom(text: string): string | null | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  if (!parsed || typeof parsed !== 'object') return null
+  const from = (parsed as { spawnedFrom?: unknown }).spawnedFrom
+  if (!from || typeof from !== 'object') return null
+  return asHostId((from as { sessionId?: unknown }).sessionId)
+}

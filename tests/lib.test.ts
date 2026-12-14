@@ -4,7 +4,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { account, observeFable, type Step } from '../hooks/lib/account'
 import { apply, parseArgs } from '../hooks/lib/command'
 import { asHostId, briefTask, family, firstMessageFrom, forest, parentFrom, titleFrom, withoutBrief } from '../hooks/lib/lineage'
-import { archivedFrom, deletedFrom, goneIn, sessionsDirs } from '../hooks/lib/gone'
+import { archivedFrom, deletedFrom, goneIn, sessionsDirs, spawnedFrom } from '../hooks/lib/gone'
 import { figures, type Figures } from '../hooks/lib/points'
 import { dataDirFor } from '../hooks/lib/paths'
 import { DEFAULTS, view } from '../hooks/lib/quota'
@@ -891,6 +891,17 @@ describe("the sessions the desktop app archived or deleted", () => {
     }
     // not JSON: perhaps caught half written, which the caller treats as a read that failed
     for (const text of ['{"v":1,"archived":["local_aa', '']) expect(() => archivedFrom(text)).toThrow()
+  })
+
+  test("the app's record of a session names the one that started it, or none", () => {
+    const record = (o: object) => JSON.stringify({ title: 'Record the demo', cwd: '/work', ...o })
+    expect(spawnedFrom(record({ spawnedFrom: { sessionId: 'local_aaaa-1', taskId: 't', title: 'x' } }))).toBe('local_aaaa-1')
+    for (const o of [{}, { spawnedFrom: null }, { spawnedFrom: 'local_aaaa-1' }, { spawnedFrom: { sessionId: '../x' } }, { spawnedFrom: {} }]) {
+      expect(spawnedFrom(record(o))).toBeNull()
+    }
+    expect(spawnedFrom('[]')).toBeNull()
+    // caught half written: read again later
+    expect(spawnedFrom('{"spawnedFrom":{"sessionId":"local_aa')).toBeUndefined()
   })
 
   test("a deletion mark names the deleted session's app id", () => {

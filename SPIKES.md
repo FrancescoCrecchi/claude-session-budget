@@ -266,8 +266,16 @@ at the next turn. The row is requested.
   one account folder, an index v1, records and deletion marks. A second
   instance kept elsewhere is not read.
 - The engine's `$.fs` takes absolute paths; where a mod may go is an `fs.*`
-  hook's to say (2.1.334's types). Not yet seen live: a session archived, then
-  one deleted, leaving the band of the session that started it.
+  hook's to say (2.1.334's types). Seen live on 2026-12-11: every session
+  logged `folders=1`, the engine let the mod list and read the standard app's
+  folder. Not yet seen live: a session archived, then one deleted, leaving the
+  band of the session that started it.
+- The app's record of a session names the one that started it,
+  `spawnedFrom.sessionId` (with `taskId`, `title`, and for side sessions
+  `sideSession`, `name`, `btw`, `userFork`): 25 of 402 records on 2026-12-14,
+  the key anywhere from a third of the way into the file to its end. A side
+  session from November reopened on 2026-12-14 had it, and its own record in
+  the store had no parent.
 
 ## Versions
 

@@ -32,7 +32,10 @@ is still held to its quota.
 
 - A side session reopened in a later process, or started before the mod was
   installed, was linked to no session: the link came only from the first
-  message the mod saw sent. It is now read from the first message at the
+  message the mod saw sent. It is now read from the desktop app's record of
+  the session (its `spawnedFrom`, the one field read, for a session the mod
+  counts and that has no parent yet), so a session sees the side sessions it
+  started without their running again; and from the first message at the
   start of the session's transcript, once.
 
 ## 0.4.10 (2026-12-07)

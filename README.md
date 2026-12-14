@@ -29,9 +29,9 @@ In the desktop app, the sessions this one started show under its row, and the
 ones they started under them, drawn as `tree` draws a folder: each by its
 name, then its share of the week against its own quota. One that has used
 nothing this week shows at 0%; the mod knows a session once it has run in it,
-and forgets one idle for 8 days. A side session started before the mod was
-installed, or reopened later, is linked when it next runs, from the first
-message at the start of its transcript.
+and forgets one idle for 8 days. Which session started which comes from the
+desktop app's own record of each session, so a side session reopened later,
+or started before the mod was installed, is in its tree without running again.
 
 ```
 session budget ●●●○○○○○○○ 3.1% / 10% · weekly budget ●●●●●●○○○○ 55 / 90% · dry run
@@ -200,7 +200,9 @@ shared out after the fact. Specifically:
 - **Archived and deleted sessions come from the desktop app's own files.** In
   each of the app's folders of sessions the mod reads the index of the
   archived ones and the names of the small files the app leaves for the
-  deleted ones; it opens no session's record. It looks for that folder where
+  deleted ones. Of the app's record of a session the mod already counts, and
+  only of one that names no parent yet, it reads one field: `spawnedFrom`,
+  the session that started it. It keeps nothing else of it. It looks for that folder where
   the app keeps it, `~/Library/Application Support/Claude` on macOS and
   `%APPDATA%\Claude` on Windows: Claude Code does not tell a mod where it is.
   An app whose data is elsewhere, a second instance for example, is not read,
