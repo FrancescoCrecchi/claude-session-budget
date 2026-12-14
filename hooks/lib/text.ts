@@ -337,12 +337,6 @@ export function paneTable(rows: readonly PaneRow[], columns: number): string[] {
 /** What the pane lays out: as `BudgetPane` in the contract. */
 export type PaneParts = { week: string; rows: readonly PaneRow[]; moreCount: number; more: string; foot: string }
 
-/** The lines the pane needs to show everything, for the room it asks for when it opens. */
-export function paneRows(p: PaneParts): number {
-  const notes = [p.more, p.foot].filter(Boolean).length
-  return (p.week ? 2 : 0) + p.rows.length + (notes ? notes + 1 : 0)
-}
-
 /**
  * What the pane draws in `bodyRows` rows of `columns`: the week, the sessions,
  * then the notes. Where they do not all fit, the notes go first, then the

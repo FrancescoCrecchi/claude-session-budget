@@ -33,22 +33,6 @@ export type Ranking = {
   more: { count: number; points: number; usd: number } | null
 }
 
-/**
- * The rows of a ranking with the tree that holds this session first, the
- * others in their order: a window that cannot show them all shows it.
- */
-export function selfFirst(rows: readonly Row[]): Row[] {
-  const trees: Row[][] = []
-  for (const row of rows) {
-    const last = trees[trees.length - 1]
-    if (row.depth === 0 || !last) trees.push([row])
-    else last.push(row)
-  }
-  const own = trees.findIndex(tree => tree.some(r => r.isSelf))
-  if (own <= 0) return [...rows]
-  return [...(trees[own] ?? []), ...trees.filter((_, i) => i !== own).flat()]
-}
-
 /** Whether the desktop app archived or deleted a session, by its app id. */
 export type GoneOf = (host: string) => Gone | null
 
@@ -123,9 +107,18 @@ function keptMask(tree: readonly Row[], family: boolean): boolean[] {
  * those that used nothing this week too, and how much the rest used: the ones
  * the app archived or deleted are with the rest. Until the store holds a session started by another, or with `all`,
  * every session that used the week, those marked: each with the ones it
- * started under it, the tree that used more first.
+ * started under it, the tree that used more first; with `ownFirst`, the tree
+ * that holds this session before them, so a cut past the most rows keeps it.
  */
-export function ranking(me: Rec, others: readonly Rec[], figs: Figures, blockPct: number, all: boolean, goneOf: GoneOf = () => null): Ranking {
+export function ranking(
+  me: Rec,
+  others: readonly Rec[],
+  figs: Figures,
+  blockPct: number,
+  all: boolean,
+  goneOf: GoneOf = () => null,
+  ownFirst = false,
+): Ranking {
   const recs = [...others, me]
   const bySession = new Map<string, Rec[]>()
   for (const r of recs) bySession.set(sessionKey(r), [...(bySession.get(sessionKey(r)) ?? []), r])
@@ -144,7 +137,8 @@ export function ranking(me: Rec, others: readonly Rec[], figs: Figures, blockPct
       .map(rowsOf)
       .filter(rows => rows.length > 0)
       .map(rows => ({ rows, points: rows.reduce((sum, r) => sum + r.points, 0) }))
-      .sort((a, b) => b.points - a.points)
+      .map(tree => ({ ...tree, isOwn: ownFirst && tree.rows.some(row => row.isSelf) }))
+      .sort((a, b) => Number(b.isOwn) - Number(a.isOwn) || b.points - a.points)
     return { ...capped(trees.flatMap(tree => tree.rows)), rest: null }
   }
 

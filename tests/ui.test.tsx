@@ -129,6 +129,19 @@ test('a pane with less room keeps this session in view and says how many more', 
   await ui.unmount()
 })
 
+test("with more than 20 sessions, this session's tree is in the pane, not in the ones past them", async ($, on) => {
+  const store = linked()
+  for (let i = 0; i < 25; i++) store[`s:sid-big-${String(i).padStart(4, '0')}`] = { ...other(`sid-big-${String(i).padStart(4, '0')}`, '/home/someone/docs', `big ${i}`, 9), host: `local_big-${i}`, parent: null }
+  world(on, store, {}, () => 500, true, ME)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' } as never)
+  const lines = await paneLines(ui)
+  expect(lines[2]).toStartWith('This session · work')
+  expect(lines.some(l => /^\d+ more sessions this week, not listed/.test(l))).toBe(true)
+  await ui.unmount()
+})
+
 test('/budget status again, and /budget pane, open the same pane', async ($, on) => {
   const w = world(on, { [`s:${SID}`]: overQuota(3) })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })

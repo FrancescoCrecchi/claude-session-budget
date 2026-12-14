@@ -18,7 +18,7 @@ import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
 import { asDefault, DEFAULT_KEY, DEFAULTS, view, withDefault, type Config, type View } from './lib/quota'
 import { asHostId, briefTask, firstMessageFrom, parentFrom, TITLE_TAIL, titleFrom } from './lib/lineage'
-import { ranking, selfFirst } from './lib/ranking'
+import { ranking } from './lib/ranking'
 import { asRec, isBrokenRec, newRec, switchAccount, type Rec } from './lib/record'
 import * as t from './lib/text'
 import { adopt, asOne } from './lib/twins'
@@ -50,10 +50,12 @@ const PANE = 'budget'
 const PANE_TITLE = 'Session budget'
 /** How long `/budget status` waits to hear whether the pane is drawn before it decides from the surfaces. */
 const OPEN_WAIT_MS = 2_000
-/** The most rows the pane asks for above the prompt; past them its last line says how many more. */
+/**
+ * The most rows the pane asks for above the prompt, the frame no taller than
+ * what it draws; past them, or in a shorter terminal, its last line says how
+ * many more.
+ */
 const PANE_ROWS = 30
-/** Rows asked for beyond one a line, for the lines that wrap: an inline pane is no taller than what it draws. */
-const PANE_WRAP_ROWS = 4
 
 // What the band above the prompt and the pane draw: written after each count and refresh, read while drawing.
 // The pane's value is kept whether or not the pane is open: a reload keeps the pane up and forgets the module.
@@ -594,8 +596,8 @@ function statusReply(v: View, extra: number, all: boolean): string {
 function paneData(v: View): BudgetPane | null {
   if (!figs || !rec) return null
   const dry = mode !== 'enforce'
-  const r = ranking(rec, withLinks(others), figs, eff().blockPct, true, goneOf)
-  const rows = selfFirst(r.rows).map(row => ({
+  const r = ranking(rec, withLinks(others), figs, eff().blockPct, true, goneOf, true)
+  const rows = r.rows.map(row => ({
     depth: row.depth,
     label: (row.isSelf ? 'This session · ' : '') + row.label,
     share: t.paneShare(row),
@@ -617,17 +619,14 @@ function paneData(v: View): BudgetPane | null {
 }
 
 /**
- * Opens the pane, or brings it back, with the figures as they are now and the
- * rows they need: whether a surface draws it. An open the person asked for is
+ * Opens the pane, or brings it back, with the figures as they are now: whether a surface draws it. An open the person asked for is
  * drawn on any attached surface; where the engine does not answer soon, that
  * is what decides.
  */
 async function openPane($: EngineInterface): Promise<boolean> {
   await paint($)
   try {
-    const pane = current ? paneData(current) : null
-    const rows = Math.min(PANE_ROWS, pane ? t.paneRows(pane) + PANE_WRAP_ROWS : PANE_ROWS)
-    const opened = $.ui.open({ id: PANE, title: PANE_TITLE, closeOnEscape: true, rows }).catch(() => null)
+    const opened = $.ui.open({ id: PANE, title: PANE_TITLE, closeOnEscape: true, rows: PANE_ROWS }).catch(() => null)
     const late = new Promise<'late'>(done => {
       $.clock.after(OPEN_WAIT_MS, () => done('late'))
     })
@@ -905,7 +904,7 @@ export const register: Register = (on, options) => {
       )
     }
     // one face, as the band: the columns count on it
-    const lines = t.paneLines(pane, e.props.bodyColumns, e.props.scroll.bodyRows)
+    const lines = t.paneLines(pane, e.props.bodyColumns, e.props.scroll?.bodyRows ?? Infinity)
     return (
       <Box flexDirection="column">
         {lines.map(l => (

@@ -414,10 +414,10 @@ own hook. Claude reads the note under the mod's name.
   then the meter and share, then the cost, each in a column (`paneTable` in
   `text.ts`). A `Markdown` table was tried first: the terminal (2.1.316) boxes
   it with a rule between rows, two lines a session, and an inline pane showed
-  four sessions. The tree that holds this session comes first (`selfFirst` in
-  `ranking.ts`), the others by use. An inline pane gets 14 rows in a 50-row
-  terminal unless it asks: the open asks for the lines it needs plus four for
-  wrapping, at most 30, and the frame is no taller than what it draws. Where
+  four sessions. The tree that holds this session comes first (`ranking`'s
+  `ownFirst`, before the cut at 20), the others by use. An inline pane gets 14 rows in a 50-row
+  terminal unless it asks: the open asks for 30, and the frame is no taller than
+  what it draws (a shorter terminal gives less: 11 rows at 24, 22 at 35). Where
   the room is short the notes go first, then the sessions past it, told in
   one dim line `… N more sessions: /budget status all` (`paneLines`); a
   focused pane scrolls, but nothing would say there is more. `paint` writes
@@ -433,9 +433,10 @@ own hook. Claude reads the note under the mod's name.
   session asks, the reply holds the table as before; `/budget status all`
   always answers in the chat. 0.3.1 had stopped opening it from `/budget
   status` because the desktop app opened a tab each time. Checked live in the
-  terminal (2.1.316 at 80, 100 and 150 columns): the reply and the pane in
-  under 0.2 s, one frame after a second `/budget status`, Esc closes it, 20
-  sessions drawn one a line.
+  terminal (2.1.316 at 100 and 150 columns): the reply and the pane in under
+  0.2 s, one frame after a second `/budget status`, Esc closes it, 20 sessions
+  drawn one a line. At 80 columns the pane's body is 76 wide, the width the
+  tests lay the lines out to.
 - **Warnings and blocks** appear as notices the model never reads
   (`$.session.append` with `type: "system"`).
 
