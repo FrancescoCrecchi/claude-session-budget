@@ -76,11 +76,15 @@ const PANE = {
   props: { title: 'Session budget', isFocused: false, bodyColumns: 90, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
 } as const
 
-/** What the pane draws: its markdown, or its one line. */
-async function paneText(ui: Awaited<ReturnType<Engine['ui']['mount']>>): Promise<string> {
-  const md = await ui.find({ type: 'Markdown' })
-  if (md) return String(md.props.text ?? '')
-  return (await ui.find({ type: 'Text' }))?.text ?? ''
+type Mounted = Awaited<ReturnType<Engine['ui']['mount']>>
+
+/** What the pane draws, line by line. */
+async function paneLines(ui: Mounted): Promise<string[]> {
+  return (await ui.findAll({ type: 'Text' })).map(l => l.text)
+}
+
+async function paneText(ui: Mounted): Promise<string> {
+  return (await paneLines(ui)).join('\n')
 }
 
 test("the person's /budget status opens the pane, and the reply keeps to this session", async ($, on) => {
@@ -89,20 +93,40 @@ test("the person's /budget status opens the pane, and the reply keeps to this se
   const r = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
   expect(w.opened).toEqual(['budget'])
   expect(r.text).toContain('**This session: 0.67% of its 10% quota.**')
-  expect(r.text).toContain('is in the **Session budget** pane')
+  expect(r.text).toContain('are in the **Session budget** pane')
   expect(r.text).not.toContain('| Session |')
   // the pane lists every session this week, the one this session did not start too, with its cost
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface } as never)
-    const text = await paneText(ui)
-    expect(text).toContain('**This session: 0.67% of its 10% quota.**')
-    expect(text).toContain('| **This session** · work |')
-    expect(text).toContain('fix the login form')
-    expect(text).toContain('draft the guide')
-    expect(text).toContain('$40.00')
-    expect(text).toContain('Since counting started this week')
+    const lines = await paneLines(ui)
+    expect(lines[0]).toStartWith('The week: 24% used of the 90% all sessions share')
+    // this session's tree first, one line each, the meters and the costs in columns
+    expect(lines[2]).toStartWith('This session · work')
+    expect(lines[3]).toStartWith('└── api-server · fix the login form')
+    expect(lines[4]).toContain('draft the guide')
+    const cost = (l: string) => l.indexOf('$')
+    expect(cost(lines[3] ?? '')).toBe(cost(lines[2] ?? ''))
+    expect(cost(lines[4] ?? '')).toBe(cost(lines[2] ?? ''))
+    expect(lines.at(-1)).toContain('Since counting started this week')
+    const self = await ui.find({ type: 'Text', text: /^This session · work/ })
+    expect(self?.props.bold).toBe(true)
+    expect(self?.props.mono).toBe(true)
     await ui.unmount()
   }
+})
+
+test('a pane with less room keeps this session in view and says how many more', async ($, on) => {
+  const store = linked()
+  for (let i = 0; i < 6; i++) store[`s:sid-more-000${i}`] = { ...other(`sid-more-000${i}`, '/home/someone/docs', `task ${i}`, 9), host: `local_more-${i}`, parent: null }
+  world(on, store, {}, () => 500, true, ME)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows: 6 } }, surface: 'terminal' } as never)
+  const lines = await paneLines(ui)
+  expect(lines).toHaveLength(6)
+  expect(lines[2]).toStartWith('This session · work')
+  expect(lines[5]).toBe('… 6 more sessions: /budget status all')
+  await ui.unmount()
 })
 
 test('/budget status again, and /budget pane, open the same pane', async ($, on) => {

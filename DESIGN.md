@@ -406,26 +406,36 @@ own hook. Claude reads the note under the mod's name.
   the week and is held to its quota, since it may be unarchived.
 - *(removed in 0.4.0, back in 0.5.0)* **The pane.** 0.1.0 to 0.3.1 had one,
   which 0.4.0 removed for the band. The person wanted it back, with
-  `/budget status`. It shows what the band has no room for: every session
-  on this computer this week as `/budget status all` lists it (the band keeps
-  to this session and the ones it started), each one's cost, the week in
-  words with its reset, and where the week's points went. It is the markdown
-  of `/budget status all`, drawn with a `Markdown` element, which every surface
-  draws as it draws a reply, tables included: the terminal's 2.1.316 boxes
-  the table. `paint` writes it after each count and the minute's refresh,
-  whether or not the pane is open: a reload keeps the pane up and forgets the
-  module's variables. The value has its own shape tag, `pane-2`, since 0.1 to
-  0.3 kept another under the same key. The desktop app's small form of a pane
-  (`placement: "widget"`) shows this session's row. Only the person's
-  `/budget status` (or `/budget pane`) opens it, with `closeOnEscape`; it then
-  answers in the chat with this session's headline and the week, and where to
-  find the rest. Where the open is not drawn (`claude -p`, an SDK host), or when
-  the model or another session asks, the reply holds the table as before;
-  `/budget status all` always answers in the chat. A second open of the same
-  id brings back the one pane (checked in the terminal: one frame). 0.3.1 had
-  stopped opening it from `/budget status` because the desktop app opened a tab
-  each time. Checked live: in the terminal (2.1.316, 150 and 80 columns) the
-  reply and the pane come in under 0.2 s, Esc closes it.
+  `/budget status`. It shows what the band has no room for: every session on
+  this computer this week as `/budget status all` lists it (the band keeps to
+  this session and the ones it started), each one's cost, the week in a line
+  with its reset, and where the week's points went. One line per session in
+  the surface's monospaced face, as the band: the tree's marks and the name,
+  then the meter and share, then the cost, each in a column (`paneTable` in
+  `text.ts`). A `Markdown` table was tried first: the terminal (2.1.316) boxes
+  it with a rule between rows, two lines a session, and an inline pane showed
+  four sessions. The tree that holds this session comes first (`selfFirst` in
+  `ranking.ts`), the others by use. An inline pane gets 14 rows in a 50-row
+  terminal unless it asks: the open asks for the lines it needs plus four for
+  wrapping, at most 30, and the frame is no taller than what it draws. Where
+  the room is short the notes go first, then the sessions past it, told in
+  one dim line `… N more sessions: /budget status all` (`paneLines`); a
+  focused pane scrolls, but nothing would say there is more. `paint` writes
+  the rows after each count and the minute's refresh, whether or not the pane
+  is open: a reload keeps the pane up and forgets the module's variables; the
+  hook lays them out to the pane's `bodyColumns` and `bodyRows` as it draws.
+  The value has its own shape tag, `pane-2`, since 0.1 to 0.3 kept another
+  under the same key. The desktop app's small form of a pane (`placement:
+  "widget"`) shows this session's row. Only the person's `/budget status` (or
+  `/budget pane`) opens it, with `closeOnEscape`; it then answers in the chat
+  with this session's headline and the week, and where the rest is. Where the
+  open is not drawn (`claude -p`, an SDK host), or when the model or another
+  session asks, the reply holds the table as before; `/budget status all`
+  always answers in the chat. 0.3.1 had stopped opening it from `/budget
+  status` because the desktop app opened a tab each time. Checked live in the
+  terminal (2.1.316 at 80, 100 and 150 columns): the reply and the pane in
+  under 0.2 s, one frame after a second `/budget status`, Esc closes it, 20
+  sessions drawn one a line.
 - **Warnings and blocks** appear as notices the model never reads
   (`$.session.append` with `type: "system"`).
 

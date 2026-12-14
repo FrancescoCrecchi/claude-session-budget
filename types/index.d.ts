@@ -15,11 +15,35 @@ export type BudgetUnder = { depth: number; label: string; tail: string; isOver: 
 export type BudgetRow = BudgetLine & { under: BudgetUnder[] }
 
 /**
- * The pane `/budget status` opens: every session on this computer this week,
- * as markdown (`text`), and, for the desktop app's small form of the pane, this
+ * A session in the pane: how far under its tree's first session, its name, its
+ * meter and share against its quota, its cost, and what ends its line.
+ */
+export type BudgetPaneRow = {
+  depth: number
+  label: string
+  share: string
+  cost: string
+  after: string
+  isSelf: boolean
+  isOver: boolean
+}
+
+/**
+ * The pane `/budget status` opens: the week in one line, every session on this
+ * computer this week (this session's tree first), how many more there are, where
+ * the week's points went, and for the desktop app's small form of the pane this
  * session's row (`glance`).
  */
-export type BudgetPane = { text: string; glance: string; isOver: boolean }
+export type BudgetPane = {
+  week: string
+  rows: BudgetPaneRow[]
+  /** The sessions past the ranking's rows: how many, and the line that says so. */
+  moreCount: number
+  more: string
+  foot: string
+  glance: string
+  isOver: boolean
+}
 
 declare module 'claude-code' {
   interface PluginState {

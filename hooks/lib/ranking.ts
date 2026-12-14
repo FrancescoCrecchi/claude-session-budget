@@ -33,6 +33,22 @@ export type Ranking = {
   more: { count: number; points: number; usd: number } | null
 }
 
+/**
+ * The rows of a ranking with the tree that holds this session first, the
+ * others in their order: a window that cannot show them all shows it.
+ */
+export function selfFirst(rows: readonly Row[]): Row[] {
+  const trees: Row[][] = []
+  for (const row of rows) {
+    const last = trees[trees.length - 1]
+    if (row.depth === 0 || !last) trees.push([row])
+    else last.push(row)
+  }
+  const own = trees.findIndex(tree => tree.some(r => r.isSelf))
+  if (own <= 0) return [...rows]
+  return [...(trees[own] ?? []), ...trees.filter((_, i) => i !== own).flat()]
+}
+
 /** Whether the desktop app archived or deleted a session, by its app id. */
 export type GoneOf = (host: string) => Gone | null
 

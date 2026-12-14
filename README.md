@@ -48,14 +48,30 @@ and comes back if you unarchive it. Its use still counts in the week, and it
 is still held to its quota. One stays only to hold a session under it that you
 kept, its line ending ` · archived` or ` · deleted`.
 
-`/budget status` opens the **Session budget** pane: every session on this
-computer this week, each under the one that started it, with its share of the
-week against its quota and its cost, where the week stands, and where its
-points went. It follows them with each request here and every minute. In the
-terminal it is drawn above the prompt, and Esc at an empty prompt closes it; in
-the desktop app it opens beside the chat. In the chat, `/budget status` says
-only where this session stands. The pane reads like this, for a session over its
-quota in dry run:
+`/budget status` opens the **Session budget** pane: the week, then every
+session on this computer this week, one line each, each under the one that
+started it, with its share of the week against its quota and its cost (this
+session's tree first), then where the week's points went. It follows them with
+each request here and every minute. In the terminal it is drawn above the
+prompt, up to 30 lines, and Esc at an empty prompt closes it:
+
+```
+The week: 55% used of the 90% all sessions share, 35 points left · resets in 2 d 12 h
+
+This session · api-server            ●●●○○○○○○○ 3.1% / 10%   $46.10
+├── api-server · fix the login form  ●○○○○○○○○○ 1.2% / 10%   $18.40
+│   └── web-app · record the demo    ○○○○○○○○○○ 0.4% / 10%    $6.20
+└── api-server · write the tests     ●●●●●●●●●● 11% / 10%   $151.20 · over quota
+docs · draft the guide               ●●○○○○○○○○ 2.3% / 10%   $35.00
+
+Since counting started this week, 13.3 points went to the sessions here and 2 to claude.ai or other devices.
+```
+
+Where it has less room, this session's tree stays in view and the last line
+says how many more sessions there are. In the chat, `/budget status` then says
+only where this session stands. Where no pane can be drawn (`claude -p`, an SDK
+host), and when the model or another session runs it, it answers in the chat
+instead, like this for a session over its quota in dry run:
 
 > **This session has used its quota: 10.2% of 10%.** Dry run: it goes on.
 > In enforce mode it would be stopped now. To give it more: `/budget +5%` (5 more points this week) or `/budget 25%` (a new quota).
@@ -75,8 +91,6 @@ which the mod reads from the end of the session's transcript. A session without
 one (in the terminal, unless renamed) is named by its folder and the start of
 its first message, or of its task for a session another one started.
 
-Where no pane can be drawn (`claude -p`, an SDK host), and when the model or
-another session runs it, `/budget status` answers in the chat with the table.
 In the desktop app, a session started from another one is linked to it. Once
 the mod has seen one such link, that table lists only this session and
 the sessions it started, and the ones they started, each under the session
@@ -92,9 +106,9 @@ that started it, as the band does. The other sessions get one line:
 > The 3 other sessions on this computer: 6.8% of the week, $101.30. To list every session: `/budget status all`.
 
 The pane, and `/budget status all` in the chat, list every session on this
-computer the same way: each with the ones it started under it, the tree that
-used more first, up to 20 lines, then one line for the rest. This session may
-show under the one that started it. Each session keeps its own quota: the
+computer: each with the ones it started under it, the tree that used more first
+(in the pane, this session's tree before them), up to 20 sessions, then one line
+for the rest. This session may show under the one that started it. Each session keeps its own quota: the
 sessions it started do not count toward it.
 
 The sessions archived or deleted in the app are left out of the chat's table

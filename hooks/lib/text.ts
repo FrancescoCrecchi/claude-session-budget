@@ -291,6 +291,81 @@ export function restText(count: number, pts: number, usd: number, s: Style = MD)
   return `${which} on this computer: ${num(pts)}% of the week, ${fmt(usd, 'usd')}. To list every session: ${s.code('/budget status all')}.`
 }
 
+/** A session in the pane: as `BudgetPaneRow` in the contract. */
+export type PaneRow = { depth: number; label: string; share: string; cost: string; after: string; isSelf: boolean; isOver: boolean }
+
+/** A line the pane draws: a session's (`isRow`, cut at its end where narrow), or a note in dim. */
+export type PaneLine = { text: string; isRow?: true; isSelf?: boolean; isOver?: boolean; isDim?: true }
+
+/** A session's meter and share in the pane, as in the band. */
+export function paneShare(r: Row): string {
+  return `${meter(r.points, r.limit)} ${num(r.points)}% / ${num(r.limit)}%`
+}
+
+/** What ends a session's line in the pane, after its cost. */
+export function paneAfter(r: Row): string {
+  return `${r.isOver ? ' · over quota' : ''}${r.gone ? ` · ${r.gone}` : ''}`
+}
+
+/** The widest the pane's names get, the tree's marks included. */
+const PANE_NAMES = 56
+
+/**
+ * The pane's sessions, one line each: the tree's marks and the name, then the
+ * meter and share, then the cost, each in a column, and what ends the line.
+ * Names are cut where the columns would not fit `columns`. Counted in
+ * characters: the pane draws them in a font of one width.
+ */
+export function paneTable(rows: readonly PaneRow[], columns: number): string[] {
+  const width = (text: string) => [...text].length
+  const marks = treePrefixes(rows.map(r => r.depth))
+  const share = Math.max(0, ...rows.map(r => width(r.share)))
+  const cost = Math.max(0, ...rows.map(r => width(r.cost)))
+  const right = share + BAND_GAP + cost
+  const longest = Math.max(0, ...rows.map((r, i) => width(marks[i] ?? '') + width(r.label)))
+  // a surface that gives no width leaves the names whole, up to the widest
+  const fits = Number.isFinite(columns) && columns > 0 ? columns - right - BAND_GAP : PANE_NAMES
+  const column = Math.min(longest, PANE_NAMES, Math.max(BAND_NAMES_MIN, fits))
+  return rows.map((r, i) => {
+    const mark = marks[i] ?? ''
+    const name = mark + cut(r.label, Math.max(1, column - width(mark)))
+    const pad = (text: string, to: number) => text + ' '.repeat(Math.max(0, to - width(text)))
+    return pad(name, column) + ' '.repeat(BAND_GAP) + pad(r.share, share) + ' '.repeat(BAND_GAP) + ' '.repeat(Math.max(0, cost - width(r.cost))) + r.cost + r.after
+  })
+}
+
+/** What the pane lays out: as `BudgetPane` in the contract. */
+export type PaneParts = { week: string; rows: readonly PaneRow[]; moreCount: number; more: string; foot: string }
+
+/** The lines the pane needs to show everything, for the room it asks for when it opens. */
+export function paneRows(p: PaneParts): number {
+  const notes = [p.more, p.foot].filter(Boolean).length
+  return (p.week ? 2 : 0) + p.rows.length + (notes ? notes + 1 : 0)
+}
+
+/**
+ * What the pane draws in `bodyRows` rows of `columns`: the week, the sessions,
+ * then the notes. Where they do not all fit, the notes go first, then the
+ * sessions past the room, told in one line: the sessions come first, this
+ * session's tree at their head.
+ */
+export function paneLines(p: PaneParts, columns: number, bodyRows: number): PaneLine[] {
+  const table = paneTable(p.rows, columns)
+  const wide = Number.isFinite(columns) && columns > 0 ? columns : Infinity
+  const head: PaneLine[] = p.week ? [{ text: p.week }, { text: '' }] : []
+  const headRows = p.week ? Math.ceil([...p.week].length / wide) + 1 : 0
+  const body: PaneLine[] = p.rows.map((r, i) => ({ text: table[i] ?? '', isRow: true, isSelf: r.isSelf, isOver: r.isOver }))
+  const notes: PaneLine[] = [p.more, p.foot].filter(Boolean).map(text => ({ text, isDim: true }))
+  const room = Number.isFinite(bodyRows) && bodyRows > 0 ? bodyRows : Infinity
+  const noteRows = notes.reduce((sum, n) => sum + Math.ceil([...n.text].length / wide), notes.length ? 1 : 0)
+  if (headRows + body.length + noteRows <= room) return [...head, ...body, ...(notes.length ? [{ text: '' }, ...notes] : [])]
+  const left = Math.max(1, room - headRows)
+  if (body.length <= left) return [...head, ...body]
+  const shown = body.slice(0, Math.max(0, left - 1))
+  const hidden = body.length - shown.length + p.moreCount
+  return [...head, ...shown, { text: `… ${hidden} more ${hidden === 1 ? 'session' : 'sessions'}: /budget status all`, isDim: true }]
+}
+
 /** The sessions a ranking lists past its most rows: how many, and how much of the week they used. */
 export function moreText(count: number, pts: number, usd: number): string {
   const which = count === 1 ? '1 more session' : `${count} more sessions`
@@ -300,7 +375,7 @@ export function moreText(count: number, pts: number, usd: number): string {
 /** `/budget status` once the pane is open: where the other sessions are. */
 export function paneNote(s: Style = MD): string {
   return (
-    `Every session on this computer this week, with its cost, is in the ${s.b('Session budget')} pane, ` +
+    `The sessions on this computer this week, with their cost, are in the ${s.b('Session budget')} pane, ` +
     `updated as they go. To list them here: ${s.code('/budget status all')}.`
   )
 }

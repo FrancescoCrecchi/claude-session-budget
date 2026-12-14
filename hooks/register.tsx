@@ -18,7 +18,7 @@ import { stepUsd } from './lib/prices'
 import { dataDirFor } from './lib/paths'
 import { asDefault, DEFAULT_KEY, DEFAULTS, view, withDefault, type Config, type View } from './lib/quota'
 import { asHostId, briefTask, firstMessageFrom, parentFrom, TITLE_TAIL, titleFrom } from './lib/lineage'
-import { ranking } from './lib/ranking'
+import { ranking, selfFirst } from './lib/ranking'
 import { asRec, isBrokenRec, newRec, switchAccount, type Rec } from './lib/record'
 import * as t from './lib/text'
 import { adopt, asOne } from './lib/twins'
@@ -50,6 +50,10 @@ const PANE = 'budget'
 const PANE_TITLE = 'Session budget'
 /** How long `/budget status` waits to hear whether the pane is drawn before it decides from the surfaces. */
 const OPEN_WAIT_MS = 2_000
+/** The most rows the pane asks for above the prompt; past them its last line says how many more. */
+const PANE_ROWS = 30
+/** Rows asked for beyond one a line, for the lines that wrap: an inline pane is no taller than what it draws. */
+const PANE_WRAP_ROWS = 4
 
 // What the band above the prompt and the pane draw: written after each count and refresh, read while drawing.
 // The pane's value is kept whether or not the pane is open: a reload keeps the pane up and forgets the module.
@@ -570,9 +574,8 @@ async function readCard($: EngineInterface, result: unknown) {
 }
 
 /**
- * `/budget status` where no pane is drawn, `/budget status all`, and the pane
- * (`all`): where this session stands, the sessions it shows, and where the
- * week's points went.
+ * `/budget status` where no pane is drawn, and `/budget status all`: where this
+ * session stands, the sessions it shows, and where the week's points went.
  */
 function statusReply(v: View, extra: number, all: boolean): string {
   const status = t.statusText(v, extra, mode !== 'enforce')
@@ -584,14 +587,47 @@ function statusReply(v: View, extra: number, all: boolean): string {
 }
 
 /**
- * Opens the pane, or brings it back, with the figures as they are now: whether
- * a surface draws it. An open the person asked for is drawn on any attached
- * surface; where the engine does not answer soon, that is what decides.
+ * The pane: the week, every session on this computer this week as `/budget
+ * status all` lists them, this session's tree first, each one's cost, and
+ * where the week's points went.
+ */
+function paneData(v: View): BudgetPane | null {
+  if (!figs || !rec) return null
+  const dry = mode !== 'enforce'
+  const r = ranking(rec, withLinks(others), figs, eff().blockPct, true, goneOf)
+  const rows = selfFirst(r.rows).map(row => ({
+    depth: row.depth,
+    label: (row.isSelf ? 'This session · ' : '') + row.label,
+    share: t.paneShare(row),
+    cost: t.fmt(row.usd, 'usd'),
+    after: t.paneAfter(row),
+    isSelf: row.isSelf,
+    isOver: row.isOver,
+  }))
+  return {
+    // with no week to tell (no reading yet, an API key), where this session stands
+    week: t.weekLine(v, dry, t.PLAIN) || (t.headline(v, rec.extra, dry, t.PLAIN)[0] ?? ''),
+    rows,
+    moreCount: r.more?.count ?? 0,
+    more: r.more ? t.moreText(r.more.count, r.more.points, r.more.usd) : '',
+    foot: t.footText(figs.bars.all),
+    glance: t.row(v, dry),
+    isOver: v.over,
+  }
+}
+
+/**
+ * Opens the pane, or brings it back, with the figures as they are now and the
+ * rows they need: whether a surface draws it. An open the person asked for is
+ * drawn on any attached surface; where the engine does not answer soon, that
+ * is what decides.
  */
 async function openPane($: EngineInterface): Promise<boolean> {
   await paint($)
   try {
-    const opened = $.ui.open({ id: PANE, title: PANE_TITLE, closeOnEscape: true }).catch(() => null)
+    const pane = current ? paneData(current) : null
+    const rows = Math.min(PANE_ROWS, pane ? t.paneRows(pane) + PANE_WRAP_ROWS : PANE_ROWS)
+    const opened = $.ui.open({ id: PANE, title: PANE_TITLE, closeOnEscape: true, rows }).catch(() => null)
     const late = new Promise<'late'>(done => {
       $.clock.after(OPEN_WAIT_MS, () => done('late'))
     })
@@ -622,7 +658,7 @@ async function paint($: EngineInterface) {
     painted = key
     await update($, rowAtom, () => row)
   }
-  const pane: BudgetPane | null = current ? { text: statusReply(current, rec?.extra ?? 0, true), glance: text, isOver: current.over } : null
+  const pane = current ? paneData(current) : null
   const paneKey = JSON.stringify(pane)
   if (paneKey === panePainted) return
   panePainted = paneKey
@@ -857,7 +893,7 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Markdown, Text } = $.ui.resolve(e)
+    const { Box, Text } = $.ui.resolve(e)
     const pane = await read($, paneAtom)
     if (!pane) return <Text dimColor>No figures right now: the next request or the minute's refresh brings them.</Text>
     // the desktop app's small form of the pane: this session's row, as above the prompt
@@ -868,7 +904,17 @@ export const register: Register = (on, options) => {
         </Text>
       )
     }
-    return <Markdown text={pane.text} />
+    // one face, as the band: the columns count on it
+    const lines = t.paneLines(pane, e.props.bodyColumns, e.props.scroll.bodyRows)
+    return (
+      <Box flexDirection="column">
+        {lines.map(l => (
+          <Text mono bold={l.isSelf === true} dimColor={l.isDim === true} color={l.isOver ? 'red' : undefined} wrap={l.isRow ? 'truncate-end' : undefined}>
+            {l.text || ' '}
+          </Text>
+        ))}
+      </Box>
+    )
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
