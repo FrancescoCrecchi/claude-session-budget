@@ -27,7 +27,9 @@ says the rest: under one point it has two decimals, `0.03% / 0.2%`.
 
 In the desktop app, the sessions this one started show under its row, and the
 ones they started under them, drawn as `tree` draws a folder: each by its
-name, then its share of the week against its own quota.
+name, then its share of the week against its own quota. One that has used
+nothing this week shows at 0%; the mod knows a session once it has run in it,
+and forgets one idle for 8 days.
 
 ```
 session budget ●●●○○○○○○○ 3.1% / 10% · weekly budget ●●●●●●○○○○ 55 / 90% · dry run

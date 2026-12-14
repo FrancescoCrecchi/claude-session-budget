@@ -751,6 +751,32 @@ describe('one app session, several records', () => {
     expect(all.rest).toBeNull()
   })
 
+  test('under this session, a session it started that used nothing this week shows at 0; listing every session, it does not', () => {
+    const me = rec('me', 'local_me', { title: 'Write the tests' })
+    const others = [
+      rec('kid', 'local_kid', { title: 'Fix the login form', parent: 'local_me' }),
+      rec('idle', 'local_idle', { title: 'Record the demo', parent: 'local_me' }),
+      rec('gone', 'local_gone', { title: 'Cut the video', parent: 'local_me' }),
+      rec('other', 'local_other', { title: 'Plan the release' }),
+    ]
+    // `idle` and `gone` used nothing this week
+    const f = figsOf({ me: [1, 0], kid: [2, 0], other: [5, 0] })
+    const archived = (host: string) => (host === 'local_gone' ? 'archived' : null)
+    const r = ranking(me, others, f, 10, false, archived)
+    expect(r.rows.map(row => [row.depth, row.label, row.points])).toEqual([
+      [0, 'Write the tests', 1],
+      [1, 'Fix the login form', 2],
+      // the one archived stays out, used or not
+      [1, 'Record the demo', 0],
+    ])
+    expect(r.rest).toEqual({ count: 1, points: 5, usd: 50 })
+    expect(ranking(me, others, f, 10, true, archived).rows.map(row => row.label)).toEqual([
+      'Plan the release',
+      'Write the tests',
+      'Fix the login form',
+    ])
+  })
+
   test('a session the app archived or deleted leaves the tree, its use counted with the rest; listing every session, it is marked', () => {
     const me = rec('me', 'local_me', { title: 'Write the tests' })
     const others = [

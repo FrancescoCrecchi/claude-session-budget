@@ -1,6 +1,7 @@
 // The band above the prompt, on the surfaces that draw it.
 import { expect, test, type Engine } from 'claude-code/testing'
 
+import { newRec } from '../hooks/lib/record'
 import { DOT, other, overQuota, PERSON, PRESENTATION, runStep, SID, T0, world, type Fail } from './world'
 
 const ROW_TEXT = /^session budget/
@@ -291,6 +292,20 @@ test('marks it cannot read hide nothing, and a read that fails keeps the last on
   fail.list = true
   await w.clock.advance(60_000)
   expect(await count()).toBe(1)
+  await ui.unmount()
+})
+
+test('a session this one started that used nothing this week shows in the band at 0', async ($, on) => {
+  const store = linked()
+  // a record with no request in it: opened, never sent anything
+  const idle = newRec('sid-idle-0001', '/home/someone/web-app', T0 - 3600_000)
+  store['s:sid-idle-0001'] = { ...idle, head: 'record the demo', host: 'local_idle-1', parent: 'local_me-1' }
+  world(on, store, {}, () => 500, true, ME)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
+  const lines = (await ui.findAll({ type: 'Text' })).map(l => l.text)
+  expect(lines).toHaveLength(3)
+  expect(lines[2]).toMatch(/^└── web-app · record the demo +○{10} 0% \/ 10%$/)
   await ui.unmount()
 })
 

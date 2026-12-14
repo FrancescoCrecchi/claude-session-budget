@@ -73,26 +73,27 @@ function folded(nodes: readonly { rec: Rec; depth: number }[]): { recs: Rec[]; d
 }
 
 /**
- * Which of a tree's lines stay: not the sessions that used nothing this week,
- * nor with `hideGone` the ones the app archived or deleted. Such a one stays
- * only to hold one under it that stays.
+ * Which of a tree's lines stay. Under this session (`family`): every session
+ * but the ones the app archived or deleted, those that used nothing this week
+ * too. Listing every session: the ones that used some of the week, those
+ * marked. A line that would go stays to hold one under it that stays.
  */
-function keptMask(tree: readonly Row[], hideGone: boolean): boolean[] {
+function keptMask(tree: readonly Row[], family: boolean): boolean[] {
   const keep = tree.map(() => false)
   for (let i = tree.length - 1; i >= 0; i--) {
     const row = tree[i]
     if (!row) continue
     let below = false
     for (let j = i + 1; j < tree.length && (tree[j]?.depth ?? 0) > row.depth; j++) below ||= keep[j] === true
-    keep[i] = row.isSelf || (used(row) && !(hideGone && row.gone !== null)) || below
+    keep[i] = row.isSelf || below || (family ? row.gone === null : used(row))
   }
   return keep
 }
 
 /**
- * This session with the ones it started (and theirs) in the desktop app, and
- * how much the rest used: the ones the app archived or deleted are with the
- * rest. Until the store holds a session started by another, or with `all`,
+ * This session with the ones it started (and theirs) in the desktop app,
+ * those that used nothing this week too, and how much the rest used: the ones
+ * the app archived or deleted are with the rest. Until the store holds a session started by another, or with `all`,
  * every session that used the week, those marked: each with the ones it
  * started under it, the tree that used more first.
  */

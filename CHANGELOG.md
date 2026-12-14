@@ -21,6 +21,13 @@
 Nothing changes in the counting: such a session still counts in the week and
 is still held to its quota.
 
+### Changed
+
+- The sessions this one started show in the band and `/budget status` even
+  when they have used nothing this week, at 0%. Before, they showed only once
+  they had. `/budget status all` still lists only the sessions that used some
+  of the week.
+
 ## 0.4.10 (2026-12-07)
 
 ### Fixed

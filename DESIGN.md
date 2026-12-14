@@ -242,6 +242,12 @@ refused; a delivery entering a stopped session and stopping at its first step.
   The same rule keeps a session that used nothing only where one under it did,
   so this session may show under the one that started it. 0.3.0 to 0.4.3
   listed them flat, which lost the one thing the default view shows.
+  *(changed in 0.4.11)* Under this session (the band and `/budget status`)
+  the sessions it started show whether or not they used the week, at 0% when
+  not (the person's call: a side session just started was nowhere to be
+  seen, as if it had not been linked). Listing every session still leaves
+  out the ones that used nothing, or it would list every session of the
+  last 8 days (`IDLE_MS`, how long a record is kept).
   *(changed in 0.4.0)* The ranking is built in `ranking.ts`, one line per app
   session, and the band above the prompt draws its lines below this session's.
   *(changed in 0.4.3)* The table's first column is the name, and the meter
@@ -364,8 +370,8 @@ own hook. Claude reads the note under the mod's name.
   is not JSON (perhaps caught half written); an index of another version marks
   none archived. `gone.ts` holds what is pure; `readGone` in
   `register.tsx` the reads. In the band and `/budget status` such a session
-  is left out like one that used nothing, kept only to hold one under it
-  that stays, then marked. Its use goes to the line for the other sessions,
+  is left out, used or not, kept only to hold one under it that stays, then
+  marked. Its use goes to the line for the other sessions,
   so the table still adds up. `/budget status all` keeps it in its place,
   marked: it is the week's whole account. Nothing else changes: it counts in
   the week and is held to its quota, since it may be unarchived.
