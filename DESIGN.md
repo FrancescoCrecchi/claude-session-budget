@@ -441,7 +441,10 @@ own hook. Claude reads the note under the mod's name.
   session-budget" whatever title the open gives (so the reply names the pane
   so), the lines in columns as in the terminal, the figures moving after the
   open; a second `/budget status` keeps the one tab, where 0.3.1 had a tab
-  each time.
+  each time. Seen in the terminal of 2.1.334 at 133 columns: the pane opens on
+  the right (columns 75 to 133), not above the prompt, and the lines fit the
+  width it gets, names cut with "…". Esc and a second `/budget status` were not
+  checked there.
 - **Warnings and blocks** appear as notices the model never reads
   (`$.session.append` with `type: "system"`).
 

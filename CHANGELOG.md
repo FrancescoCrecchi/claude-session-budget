@@ -11,7 +11,8 @@
   cost, this session's tree first; then where the week's points went. It
   follows each request and the minute's refresh. In the desktop app it opens
   as a tab beside the chat, the same tab each time; in the terminal it is drawn
-  above the prompt, up to 30 lines; where it has less room this session's tree
+  above the prompt, up to 30 lines, or on the right in a wide terminal (Claude
+  Code 2.1.334 at 133 columns); where it has less room this session's tree
   stays in view and the last line says how many more there are. Esc at an
   empty prompt closes it. `/budget pane` opens it too.
 

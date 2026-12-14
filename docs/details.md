@@ -44,8 +44,9 @@ session on this computer this week, one line each, each under the one that
 started it, with its share of the week against its quota and its cost (this
 session's tree first), then where the week's points went. It follows them with
 each request here and every minute. In the desktop app it opens as a tab
-beside the chat, "Plugin session-budget"; in the terminal it is drawn above the
-prompt, up to 30 lines, and Esc at an empty prompt closes it. Running
+beside the chat, "Plugin session-budget". In the terminal it is drawn above the
+prompt, up to 30 lines; in a wide terminal Claude Code 2.1.334 draws it on the
+right instead (seen at 133 columns). Esc at an empty prompt closes it. Running
 `/budget status` again brings back the same pane:
 
 ```
