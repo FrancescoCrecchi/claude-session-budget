@@ -1,7 +1,7 @@
 {
   "name": "session-budget",
   "version": "0.5.0",
-  "description": "Gives each Claude Code session a share of the plan's weekly limit, shows which session used what, and can stop a session at its share",
+  "description": "Stops one Claude Code session from eating your week: each session gets a quota of the plan's weekly limit, you see which session used what, and a session stops at its quota",
   "icon": "./.claude-plugin/icon.svg",
   "author": {
     "name": "Francesco Crecchi"
