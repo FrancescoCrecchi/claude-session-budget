@@ -6,6 +6,20 @@ Stop one Claude Code session from eating your week.
 
 <sub>An illustration, not a screen recording: the sessions and numbers are samples.</sub>
 
+## Install
+
+```
+/plugin install session-budget --marketplace FrancescoCrecchi/claude-session-budget
+```
+
+Type it in Claude Code 2.1.330 or later (mods are an early-access API). It
+starts in **dry-run** mode: it counts, shows the row and tells you when it
+*would* stop a session, but stops nothing. Switch `mode` to `enforce` in the
+plugin's settings once its figures look right to you. To try it from a clone:
+`claude --plugin-dir /path/to/claude-session-budget`.
+
+## What it does
+
 Run five sessions in parallel and one of them can quietly eat a third of your
 week. session-budget is a Claude Code mod that gives each session a quota of
 your plan's weekly limit and stops it there. It watches every model request of
@@ -143,24 +157,6 @@ does not guess a dollars-per-point rate. Instead:
 
 Every session computes the same figures from the same records. There is nothing
 to calibrate and no reset to detect: when the week ends, the figures start over.
-
-## Install
-
-The mod needs Claude Code 2.1.330 or later (mods are an early-access API).
-
-```
-/plugin install session-budget --marketplace FrancescoCrecchi/claude-session-budget
-```
-
-To try it from a clone:
-
-```bash
-claude --plugin-dir /path/to/claude-session-budget
-```
-
-It installs in **dry-run** mode. It counts and shows the row, and tells you when
-it *would* stop a session, but never stops anything. Switch `mode` to `enforce`
-in the plugin's settings once its figures look right to you.
 
 ## Commands
 
