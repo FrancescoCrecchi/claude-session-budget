@@ -8,7 +8,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, TurnStepResult } from 'claude-code'
 
-import type { BudgetLine, BudgetRow, BudgetUnder } from '../types'
+import type { BudgetLine, BudgetPane, BudgetRow, BudgetUnder } from '../types'
 
 import { account, observeFable } from './lib/account'
 import { apply, HELP, parseArgs } from './lib/command'
@@ -45,9 +45,17 @@ const PERSON = new Set(['composer', 'sdk', 'bridge'])
 const STORE_FILE = `plugins/store/${NAME}`
 /** The most lines the band shows under this session's row, room allowing. */
 const BAND_LINES = 6
+/** The pane `/budget status` opens, and its tab's title. */
+const PANE = 'budget'
+const PANE_TITLE = 'Session budget'
+/** How long `/budget status` waits to hear whether the pane is drawn before it decides from the surfaces. */
+const OPEN_WAIT_MS = 2_000
 
-// What the band above the prompt draws: written after each count and refresh, read while drawing.
+// What the band above the prompt and the pane draw: written after each count and refresh, read while drawing.
+// The pane's value is kept whether or not the pane is open: a reload keeps the pane up and forgets the module.
 const rowAtom = atom({ plugin: 'session-budget', key: 'row' } as const, null as BudgetRow | null, { shape: 'row-4' })
+// 0.1 to 0.3 kept another value under this key: a different tag reads it as none
+const paneAtom = atom({ plugin: 'session-budget', key: 'pane' } as const, null as BudgetPane | null, { shape: 'pane-2' })
 
 // This process's state: a reload starts it over, the record stays in the store.
 let mode: Mode = 'dry-run'
@@ -72,6 +80,7 @@ let logLines: string[] = []
 let logging = false
 let logAgain = false
 let painted = ''
+let panePainted = ''
 /** This session's transcript, where its title is read, and how much of it was read already. */
 let transcript: string | null = null
 let titleSeen = 0
@@ -560,13 +569,39 @@ async function readCard($: EngineInterface, result: unknown) {
   await refresh($, true)
 }
 
-/** `/budget status`: where this session stands, the sessions it shows, and where the week's points went. */
+/**
+ * `/budget status` where no pane is drawn, `/budget status all`, and the pane
+ * (`all`): where this session stands, the sessions it shows, and where the
+ * week's points went.
+ */
 function statusReply(v: View, extra: number, all: boolean): string {
   const status = t.statusText(v, extra, mode !== 'enforce')
   if (!figs || !rec) return status
   const r = ranking(rec, withLinks(others), figs, eff().blockPct, all, goneOf)
+  const more = r.more ? t.moreText(r.more.count, r.more.points, r.more.usd) : ''
   const rest = r.rest ? t.restText(r.rest.count, r.rest.points, r.rest.usd) : ''
-  return [status, t.rankTable(r.rows), rest, t.footText(figs.bars.all)].filter(Boolean).join('\n\n')
+  return [status, t.rankTable(r.rows), more, rest, t.footText(figs.bars.all)].filter(Boolean).join('\n\n')
+}
+
+/**
+ * Opens the pane, or brings it back, with the figures as they are now: whether
+ * a surface draws it. An open the person asked for is drawn on any attached
+ * surface; where the engine does not answer soon, that is what decides.
+ */
+async function openPane($: EngineInterface): Promise<boolean> {
+  await paint($)
+  try {
+    const opened = $.ui.open({ id: PANE, title: PANE_TITLE, closeOnEscape: true }).catch(() => null)
+    const late = new Promise<'late'>(done => {
+      $.clock.after(OPEN_WAIT_MS, () => done('late'))
+    })
+    const r = await Promise.race([opened, late])
+    if (r === null) return false
+    if (r !== 'late') return r.isPlaced
+    return (await $.session.surfaces()).length > 0
+  } catch {
+    return false
+  }
 }
 
 /** The sessions this one started in the desktop app (and theirs), in tree order, as lines under its row. */
@@ -577,14 +612,21 @@ function bandLines(): BudgetUnder[] {
     .map(r => ({ depth: r.depth, label: r.label, tail: t.bandTail(r), isOver: r.isOver }))
 }
 
-/** Redraws the band when what it says changed. */
+/** Redraws the band and the pane when what they say changed. */
 async function paint($: EngineInterface) {
   // no view (the budgets could not be read): no row, rather than one that says stopped
-  const row: BudgetRow | null = current ? { text: t.row(current, mode !== 'enforce'), isOver: current.over, under: bandLines() } : null
+  const text = current ? t.row(current, mode !== 'enforce') : ''
+  const row: BudgetRow | null = current ? { text, isOver: current.over, under: bandLines() } : null
   const key = JSON.stringify(row)
-  if (key === painted) return
-  painted = key
-  await update($, rowAtom, () => row)
+  if (key !== painted) {
+    painted = key
+    await update($, rowAtom, () => row)
+  }
+  const pane: BudgetPane | null = current ? { text: statusReply(current, rec?.extra ?? 0, true), glance: text, isOver: current.over } : null
+  const paneKey = JSON.stringify(pane)
+  if (paneKey === panePainted) return
+  panePainted = paneKey
+  await update($, paneAtom, () => pane)
 }
 
 export const register: Register = (on, options) => {
@@ -756,7 +798,13 @@ export const register: Register = (on, options) => {
       }
       const dry = mode !== 'enforce'
       if (cmd.kind === 'help') return { text: HELP }
-      if (cmd.kind === 'status') return { text: statusReply(before, rec.extra, cmd.all === true) }
+      if (cmd.kind === 'status') {
+        // the person's `/budget status` opens the pane, which lists every session: the reply keeps to this one
+        if (!cmd.all && PERSON.has(e.origin.kind) && (await openPane($))) {
+          return { text: [t.statusText(before, rec.extra, dry), t.paneNote()].join('\n\n') }
+        }
+        return { text: statusReply(before, rec.extra, cmd.all === true) }
+      }
       if (cmd.kind === 'default' && cmd.value === 'show') return { text: t.defaultText(defaultPct, cfg, eff(), dry) }
       if (!PERSON.has(e.origin.kind)) {
         const what = cmd.kind === 'default' ? 'the default quota' : 'its budget'
@@ -806,6 +854,21 @@ export const register: Register = (on, options) => {
     } catch (err) {
       return { text: `${NAME}: ${String(err)}` }
     }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Markdown, Text } = $.ui.resolve(e)
+    const pane = await read($, paneAtom)
+    if (!pane) return <Text dimColor>No figures right now: the next request or the minute's refresh brings them.</Text>
+    // the desktop app's small form of the pane: this session's row, as above the prompt
+    if (e.props.placement === 'widget') {
+      return (
+        <Text mono dimColor={!pane.isOver} color={pane.isOver ? 'red' : undefined}>
+          {pane.glance}
+        </Text>
+      )
+    }
+    return <Markdown text={pane.text} />
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {

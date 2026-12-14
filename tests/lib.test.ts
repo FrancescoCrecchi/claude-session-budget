@@ -866,6 +866,19 @@ describe('one app session, several records', () => {
       [1, 'Record the demo'],
     ])
   })
+
+  test('listing every session, the ones past 20 rows are counted, not dropped', () => {
+    const me = rec('me', 'local_me')
+    const others = Array.from({ length: 23 }, (_, i) => rec(`s${i}`, `local_s${i}`, { title: `Session ${i}` }))
+    const pts: Record<string, [number, number]> = { me: [30, 0] }
+    others.forEach((r, i) => (pts[r.sid] = [23 - i, 0]))
+    const all = ranking(me, others, figsOf(pts), 10, true)
+    expect(all.rows).toHaveLength(20)
+    expect(all.rows[0]).toMatchObject({ isSelf: true })
+    // the last four, with 4, 3, 2 and 1 points
+    expect(all.more).toEqual({ count: 4, points: 10, usd: 100 })
+    expect(ranking(me, others.slice(0, 5), figsOf(pts), 10, true).more).toBeNull()
+  })
 })
 
 

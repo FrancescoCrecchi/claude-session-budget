@@ -14,8 +14,15 @@ export type BudgetUnder = { depth: number; label: string; tail: string; isOver: 
  */
 export type BudgetRow = BudgetLine & { under: BudgetUnder[] }
 
+/**
+ * The pane `/budget status` opens: every session on this computer this week,
+ * as markdown (`text`), and, for the desktop app's small form of the pane, this
+ * session's row (`glance`).
+ */
+export type BudgetPane = { text: string; glance: string; isOver: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
-    'session-budget': { row: Shaped<BudgetRow | null> }
+    'session-budget': { row: Shaped<BudgetRow | null>; pane: Shaped<BudgetPane | null> }
   }
 }

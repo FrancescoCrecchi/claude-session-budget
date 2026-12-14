@@ -22,10 +22,8 @@ export function parseArgs(args: string): Command {
   const text = args.trim()
   if (/^(status|show)?$/i.test(text)) return { kind: 'status' }
   if (/^((status|show)\s+)?all$/i.test(text)) return { kind: 'status', all: true }
-  // the pane of 0.3: the band above the prompt shows the same, unasked
-  if (/^pane(\s+all)?$/i.test(text)) {
-    return { kind: 'unknown', text, why: 'there is no pane any more. The band above the prompt shows this session and the ones it started; "/budget status" gives the details.' }
-  }
+  // the command of 0.3 that opened the pane, which `/budget status` opens again
+  if (/^pane(\s+all)?$/i.test(text)) return { kind: 'status' }
   if (/^help$/i.test(text)) return { kind: 'help' }
   const d = /^default(?:\s+(.*))?$/i.exec(text)
   if (d) return parseDefault(d[1]?.trim() ?? '', text)
@@ -106,8 +104,8 @@ export function apply(cmd: Command, rec: Rec, v: View, figs: Figures, opts: { us
 }
 
 export const HELP = [
-  '- `/budget` or `/budget status`: this session\'s usage and quota, with the sessions it started in the desktop app',
-  '- `/budget status all`: every session on this computer this week',
+  '- `/budget` or `/budget status`: this session\'s usage and quota, and a pane with every session on this computer this week and its cost, updated as they go',
+  '- `/budget status all`: every session on this computer this week, here in the chat',
   '- `/budget 25%`: sets this session\'s quota',
   '- `/budget +5%`: adds to it for this week (from the reserve once the week is used up)',
   '- `/budget reset`: back to the default quota',

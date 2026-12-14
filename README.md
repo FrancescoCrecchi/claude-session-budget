@@ -48,7 +48,14 @@ and comes back if you unarchive it. Its use still counts in the week, and it
 is still held to its quota. One stays only to hold a session under it that you
 kept, its line ending ` · archived` or ` · deleted`.
 
-`/budget status` answers like this, for a session over its quota in dry run:
+`/budget status` opens the **Session budget** pane: every session on this
+computer this week, each under the one that started it, with its share of the
+week against its quota and its cost, where the week stands, and where its
+points went. It follows them with each request here and every minute. In the
+terminal it is drawn above the prompt, and Esc at an empty prompt closes it; in
+the desktop app it opens beside the chat. In the chat, `/budget status` says
+only where this session stands. The pane reads like this, for a session over its
+quota in dry run:
 
 > **This session has used its quota: 10.2% of 10%.** Dry run: it goes on.
 > In enforce mode it would be stopped now. To give it more: `/budget +5%` (5 more points this week) or `/budget 25%` (a new quota).
@@ -68,8 +75,10 @@ which the mod reads from the end of the session's transcript. A session without
 one (in the terminal, unless renamed) is named by its folder and the start of
 its first message, or of its task for a session another one started.
 
+Where no pane can be drawn (`claude -p`, an SDK host), and when the model or
+another session runs it, `/budget status` answers in the chat with the table.
 In the desktop app, a session started from another one is linked to it. Once
-the mod has seen one such link, `/budget status` lists only this session and
+the mod has seen one such link, that table lists only this session and
 the sessions it started, and the ones they started, each under the session
 that started it, as the band does. The other sessions get one line:
 
@@ -82,14 +91,15 @@ that started it, as the band does. The other sessions get one line:
 >
 > The 3 other sessions on this computer: 6.8% of the week, $101.30. To list every session: `/budget status all`.
 
-`/budget status all` lists every session on this computer the same way: each
-with the ones it started under it, the tree that used more first. This session
-may show under the one that started it. Each session keeps its own quota: the
+The pane, and `/budget status all` in the chat, list every session on this
+computer the same way: each with the ones it started under it, the tree that
+used more first, up to 20 lines, then one line for the rest. This session may
+show under the one that started it. Each session keeps its own quota: the
 sessions it started do not count toward it.
 
-The sessions archived or deleted in the app are left out of `/budget status`
+The sessions archived or deleted in the app are left out of the chat's table
 as they are of the band, and their use is in the line for the other sessions.
-`/budget status all` lists them in their place, marked `(archived)` or
+The pane and `/budget status all` list them in their place, marked `(archived)` or
 `(deleted)` after their name.
 
 One session in the desktop app is one line and one quota, however many times
@@ -135,8 +145,8 @@ in the plugin's settings once its figures look right to you.
 
 | Command | What it does |
 |---|---|
-| `/budget` or `/budget status` | This session's usage and quota, with the sessions it started in the desktop app |
-| `/budget status all` | The same, for every session on this computer this week |
+| `/budget` or `/budget status` | This session's usage and quota, and the Session budget pane: every session on this computer this week, with its cost, updated as they go |
+| `/budget status all` | Every session on this computer this week, in the chat |
 | `/budget 25%` | Sets this session's quota to 25% of the week |
 | `/budget +5%` | Adds 5 points for this week. With the week full, it takes them from the reserve |
 | `/budget reset` | Back to the default quota |

@@ -2,7 +2,7 @@
 import { expect, test, type Engine } from 'claude-code/testing'
 
 import { newRec } from '../hooks/lib/record'
-import { DOT, other, overQuota, PERSON, PRESENTATION, runStep, SID, T0, world, type Fail } from './world'
+import { CHAT, DOT, other, overQuota, PERSON, PRESENTATION, runStep, SID, T0, world, type Fail } from './world'
 
 const ROW_TEXT = /^session budget/
 
@@ -69,22 +69,101 @@ test("another session's /budget default reaches this one at the next 60 s refres
   await ui.unmount()
 })
 
-test('/budget status answers in the chat and opens no pane', async ($, on) => {
+const PANE = {
+  plugin: 'session-budget',
+  component: 'Pane',
+  requestId: 'budget',
+  props: { title: 'Session budget', isFocused: false, bodyColumns: 90, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+} as const
+
+/** What the pane draws: its markdown, or its one line. */
+async function paneText(ui: Awaited<ReturnType<Engine['ui']['mount']>>): Promise<string> {
+  const md = await ui.find({ type: 'Markdown' })
+  if (md) return String(md.props.text ?? '')
+  return (await ui.find({ type: 'Text' }))?.text ?? ''
+}
+
+test("the person's /budget status opens the pane, and the reply keeps to this session", async ($, on) => {
+  const w = world(on, linked(), {}, () => 500, true, ME)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const r = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  expect(w.opened).toEqual(['budget'])
+  expect(r.text).toContain('**This session: 0.67% of its 10% quota.**')
+  expect(r.text).toContain('is in the **Session budget** pane')
+  expect(r.text).not.toContain('| Session |')
+  // the pane lists every session this week, the one this session did not start too, with its cost
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface } as never)
+    const text = await paneText(ui)
+    expect(text).toContain('**This session: 0.67% of its 10% quota.**')
+    expect(text).toContain('| **This session** · work |')
+    expect(text).toContain('fix the login form')
+    expect(text).toContain('draft the guide')
+    expect(text).toContain('$40.00')
+    expect(text).toContain('Since counting started this week')
+    await ui.unmount()
+  }
+})
+
+test('/budget status again, and /budget pane, open the same pane', async ($, on) => {
   const w = world(on, { [`s:${SID}`]: overQuota(3) })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  const status = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
-  expect(status.text).toContain('| Session | | Used | Cost |\n|---|---|---|---|\n| **This session** · work | ●●●○○○○○○○ | 3% of 10% | $40.00 |')
+  for (const args of ['status', '', 'pane', 'pane all']) {
+    const r = await $.command.run({ command: 'budget', args, origin: PERSON, presentation: PRESENTATION })
+    expect(r.text).toContain('Session budget')
+  }
+  expect(w.opened).toEqual(['budget', 'budget', 'budget', 'budget'])
+})
+
+test('where no pane is drawn, /budget status answers whole in the chat', async ($, on) => {
+  world(on, { [`s:${SID}`]: overQuota(3) }, {}, () => 500, true, CHAT)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const r = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  expect(r.text).toContain('| Session | | Used | Cost |\n|---|---|---|---|\n| **This session** · work | ●●●○○○○○○○ | 3% of 10% | $40.00 |')
+  expect(r.text).not.toContain('Session budget** pane')
+})
+
+test('/budget status all, or /budget status from the model or another session, answers in the chat and opens no pane', async ($, on) => {
+  const w = world(on, { [`s:${SID}`]: overQuota(3) })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  const all = await $.command.run({ command: 'budget', args: 'status all', origin: PERSON, presentation: PRESENTATION })
+  expect(all.text).toContain('| **This session** · work | ●●●○○○○○○○ | 3% of 10% | $40.00 |')
+  for (const origin of [{ kind: 'model' }, { kind: 'peer' }] as const) {
+    const r = await $.command.run({ command: 'budget', args: 'status', origin: origin as never, presentation: PRESENTATION })
+    expect(r.text).toContain('| **This session** · work |')
+  }
   expect(w.opened).toEqual([])
 })
 
-test('/budget pane says the pane is gone, and where the sessions are now', async ($, on) => {
-  const w = world(on, { [`s:${SID}`]: overQuota(3) })
+test('the pane follows each request and the 60 s refresh', async ($, on) => {
+  const store: Record<string, unknown> = { [`s:${SID}`]: overQuota(3) }
+  const w = world(on, store)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  for (const args of ['pane', 'pane all']) {
-    const r = await $.command.run({ command: 'budget', args, origin: PERSON, presentation: PRESENTATION })
-    expect(r.text).toContain('Not applied: there is no pane any more. The band above the prompt shows this session and the ones it started')
-  }
-  expect(w.opened).toEqual([])
+  await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as never)
+  const first = await paneText(ui)
+  expect(first).toContain('$40.00')
+
+  await runStep($)
+  const second = await paneText(ui)
+  expect(second).not.toBe(first)
+
+  // another session's record, written straight into the store: the pane has it within a minute
+  store['s:sid-bbbb-0002'] = other('sid-bbbb-0002', '/home/someone/api-server', 'fix the login form', 2)
+  await w.clock.advance(60_000)
+  expect(await paneText(ui)).toContain('fix the login form')
+  await ui.unmount()
+})
+
+test("the desktop app's small form of the pane shows this session's row", async ($, on) => {
+  world(on, { [`s:${SID}`]: overQuota(12) })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'widget' }, surface: 'desktop' } as never)
+  const row = await ui.find({ type: 'Text', text: ROW_TEXT })
+  expect(row?.text).toContain('12% / 10%')
+  expect(row?.props.color).toBe('red')
+  await ui.unmount()
 })
 
 /** This session, one it started, and one of its own. */
@@ -188,7 +267,7 @@ const budget = async ($: Engine, args: string) =>
 
 test('a session this one started that the app archived leaves the band and /budget status, and comes back once unarchived', async ($, on) => {
   const files = appFiles(['local_kid-1'])
-  const w = world(on, linked(), files, () => 500, true, APP_ENV)
+  const w = world(on, linked(), files, () => 500, true, { ...APP_ENV, ...CHAT })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   const lines = async () => (await ui.findAll({ type: 'Text' })).map(l => l.text)
@@ -211,7 +290,7 @@ test('a session this one started that the app archived leaves the band and /budg
 
 test('/budget status reads the marks again at once: a session archived a moment ago is not in it', async ($, on) => {
   const files = appFiles([])
-  const w = world(on, linked(), files, () => 500, true, APP_ENV)
+  const w = world(on, linked(), files, () => 500, true, { ...APP_ENV, ...CHAT })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   expect(await budget($, 'status')).toContain('fix the login form')
   await w.clock.advance(1_000)
@@ -322,7 +401,7 @@ function unlinkedKid(): Record<string, unknown> {
 test("a session this one started is in its tree from the app's record of it, though its own record names no parent", async ($, on) => {
   const store = unlinkedKid()
   const files = { ...appFiles([]), [`${FOLDER}/local_kid-2.json`]: appRecord('local_me-1') }
-  const w = world(on, store, files, () => 500, true, APP_ENV)
+  const w = world(on, store, files, () => 500, true, { ...APP_ENV, ...CHAT })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   const lines = (await ui.findAll({ type: 'Text' })).map(l => l.text)
@@ -337,7 +416,7 @@ test("a session this one started is in its tree from the app's record of it, tho
 })
 
 test("without the app's record of it, a session that names no parent is not in the tree", async ($, on) => {
-  world(on, unlinkedKid(), appFiles([]), () => 500, true, APP_ENV)
+  world(on, unlinkedKid(), appFiles([]), () => 500, true, { ...APP_ENV, ...CHAT })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...ROW, surface: 'desktop' } as never)
   expect(await ui.findAll({ type: 'Text' })).toHaveLength(2)

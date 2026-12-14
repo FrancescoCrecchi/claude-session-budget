@@ -93,7 +93,12 @@ export type WorldOptions = {
   fail?: Fail
   /** More of the process's environment, beside HOME. */
   env?: Record<string, string>
+  /** False: no surface draws a pane (`claude -p`, an SDK host), and `/budget status` answers whole in the chat. */
+  panes?: false
 }
+
+/** A session where no pane is drawn: `/budget status` puts the ranking in the chat. */
+export const CHAT: WorldOptions = { panes: false }
 
 export type World = {
   aborted: string[]
@@ -124,7 +129,7 @@ export function world(
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'budget' } }))
   on('session.id', () => ({ value: SID }))
-  on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('session.surfaces', () => ({ value: opts.panes === false ? [] : ['desktop'] }))
   // an engine without the call (CLI 2.1.316) has no implementation for it
   if (hookEnv) on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/home/someone/.claude/plugins/data/session-budget' } }))
   if (opts.withheld) on('session.identity', () => ({ value: { deny: 'withheld from user-tier plugins' } }))
@@ -190,7 +195,7 @@ export function world(
   on('tool.call', () => ({ result: { stdout: 'ok' } }))
   on('ui.open', (_, e) => {
     w.opened.push(e.id)
-    return { value: { isPlaced: true } }
+    return { value: opts.panes === false ? { isPlaced: false, reason: 'no-surface: a -p run' } : { isPlaced: true } }
   })
   on('turn.step', async function* (_, e) {
     w.next.steps++

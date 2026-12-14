@@ -29,12 +29,24 @@ export type Ranking = {
   rows: Row[]
   /** The sessions left out, when the ranking shows this one with the ones it started; null listing every session. */
   rest: { count: number; points: number; usd: number } | null
+  /** The sessions listed past the most rows shown, cut from the end; null when every one is shown. */
+  more: { count: number; points: number; usd: number } | null
 }
 
 /** Whether the desktop app archived or deleted a session, by its app id. */
 export type GoneOf = (host: string) => Gone | null
 
 const MAX_ROWS = 20
+
+/** The first MAX_ROWS rows, and what the ones past them add up to. */
+function capped(rows: readonly Row[]): Pick<Ranking, 'rows' | 'more'> {
+  const past = rows.slice(MAX_ROWS)
+  if (past.length === 0) return { rows: [...rows], more: null }
+  return {
+    rows: rows.slice(0, MAX_ROWS),
+    more: { count: past.length, points: past.reduce((sum, r) => sum + r.points, 0), usd: past.reduce((sum, r) => sum + r.usd, 0) },
+  }
+}
 
 /** The records of one session as one line. */
 function rowOf(recs: readonly Rec[], depth: number, me: Rec, figs: Figures, blockPct: number, goneOf: GoneOf): Row {
@@ -117,13 +129,13 @@ export function ranking(me: Rec, others: readonly Rec[], figs: Figures, blockPct
       .filter(rows => rows.length > 0)
       .map(rows => ({ rows, points: rows.reduce((sum, r) => sum + r.points, 0) }))
       .sort((a, b) => b.points - a.points)
-    return { rows: trees.flatMap(tree => tree.rows).slice(0, MAX_ROWS), rest: null }
+    return { ...capped(trees.flatMap(tree => tree.rows)), rest: null }
   }
 
   const nodes = family(me, others, larger)
   const groups = groupsOf(nodes)
   const keep = keptMask(groups.map(g => g.row), true)
-  const rows = groups.filter((_, i) => keep[i]).map(g => g.row).slice(0, MAX_ROWS)
+  const listed = capped(groups.filter((_, i) => keep[i]).map(g => g.row))
 
   // the sessions the app archived or deleted, left out of the tree, count with the rest
   const hidden = new Set(groups.filter((g, i) => !keep[i] && g.row.gone !== null).flatMap(g => g.recs.map(r => r.sid)))
@@ -134,7 +146,7 @@ export function ranking(me: Rec, others: readonly Rec[], figs: Figures, blockPct
     .map(group => summed(figs, group))
     .filter(s => s !== null && (s.usd.all > 0 || pointsOf(s) > 0))
   return {
-    rows,
+    ...listed,
     rest: {
       count: rest.length,
       // one bar for the sum: every session's use is on the all-models bar

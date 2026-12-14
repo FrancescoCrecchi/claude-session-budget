@@ -404,9 +404,28 @@ own hook. Claude reads the note under the mod's name.
   so the table still adds up. `/budget status all` keeps it in its place,
   marked: it is the week's whole account. Nothing else changes: it counts in
   the week and is held to its quota, since it may be unarchived.
-- *(removed in 0.4.0)* The pane of 0.1.0 to 0.3.1 and `/budget pane`. The band
-  shows the same sessions unasked, and in the desktop app the pane was a tab to
-  open and close. `/budget pane` now answers that it is gone.
+- *(removed in 0.4.0, back in 0.5.0)* **The pane.** 0.1.0 to 0.3.1 had one,
+  which 0.4.0 removed for the band. The person wanted it back, with
+  `/budget status`. It shows what the band has no room for: every session
+  on this computer this week as `/budget status all` lists it (the band keeps
+  to this session and the ones it started), each one's cost, the week in
+  words with its reset, and where the week's points went. It is the markdown
+  of `/budget status all`, drawn with a `Markdown` element, which every surface
+  draws as it draws a reply, tables included: the terminal's 2.1.316 boxes
+  the table. `paint` writes it after each count and the minute's refresh,
+  whether or not the pane is open: a reload keeps the pane up and forgets the
+  module's variables. The value has its own shape tag, `pane-2`, since 0.1 to
+  0.3 kept another under the same key. The desktop app's small form of a pane
+  (`placement: "widget"`) shows this session's row. Only the person's
+  `/budget status` (or `/budget pane`) opens it, with `closeOnEscape`; it then
+  answers in the chat with this session's headline and the week, and where to
+  find the rest. Where the open is not drawn (`claude -p`, an SDK host), or when
+  the model or another session asks, the reply holds the table as before;
+  `/budget status all` always answers in the chat. A second open of the same
+  id brings back the one pane (checked in the terminal: one frame). 0.3.1 had
+  stopped opening it from `/budget status` because the desktop app opened a tab
+  each time. Checked live: in the terminal (2.1.316, 150 and 80 columns) the
+  reply and the pane come in under 0.2 s, Esc closes it.
 - **Warnings and blocks** appear as notices the model never reads
   (`$.session.append` with `type: "system"`).
 

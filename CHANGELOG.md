@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.0 (2026-12-14)
+
+### Added
+
+- `/budget status` opens the **Session budget** pane again, as 0.3.0 did. It
+  shows what the band above the prompt has no room for: every session on this
+  computer this week, each under the one that started it, with its share
+  against its quota and its cost; where the week stands and when it resets;
+  where the week's points went. It follows each request and the minute's
+  refresh. In the terminal it is drawn above the prompt, and Esc at an empty
+  prompt closes it. The desktop app's small form of the pane shows this
+  session's row. `/budget pane` opens it too.
+
+### Changed
+
+- With the pane open, the reply to `/budget status` keeps to where this
+  session stands and the week. Where no pane is drawn (`claude -p`, an SDK
+  host), and when the model or another session runs it, the reply holds the
+  table as before. `/budget status all` still answers in the chat.
+- Listing every session, those past the 20 lines shown are added up in one
+  line instead of being left out.
+
 ## 0.4.11 (2026-12-14)
 
 ### Added

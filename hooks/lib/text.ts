@@ -291,6 +291,20 @@ export function restText(count: number, pts: number, usd: number, s: Style = MD)
   return `${which} on this computer: ${num(pts)}% of the week, ${fmt(usd, 'usd')}. To list every session: ${s.code('/budget status all')}.`
 }
 
+/** The sessions a ranking lists past its most rows: how many, and how much of the week they used. */
+export function moreText(count: number, pts: number, usd: number): string {
+  const which = count === 1 ? '1 more session' : `${count} more sessions`
+  return `${which} this week, not listed: ${num(pts)}% of the week, ${fmt(usd, 'usd')}.`
+}
+
+/** `/budget status` once the pane is open: where the other sessions are. */
+export function paneNote(s: Style = MD): string {
+  return (
+    `Every session on this computer this week, with its cost, is in the ${s.b('Session budget')} pane, ` +
+    `updated as they go. To list them here: ${s.code('/budget status all')}.`
+  )
+}
+
 /** Where the bar's points went this week. */
 export function footText(all: { value: number | null; shared: number; elsewhere: number }): string {
   if (all.value === null) return 'No reading of the plan this week yet.'

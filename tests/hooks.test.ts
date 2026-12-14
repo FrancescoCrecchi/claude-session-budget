@@ -2,7 +2,7 @@
 // the hooks each test registers, standing for the engine.
 import { expect, mock, test } from 'claude-code/testing'
 
-import { DOT, inWeek, other, overQuota, PEER, PERSON, PRESENTATION, RESET, runStep, SID, T0, TRANSCRIPT, world } from './world'
+import { CHAT, DOT, inWeek, other, overQuota, PEER, PERSON, PRESENTATION, RESET, runStep, SID, T0, TRANSCRIPT, world } from './world'
 import { weekOf } from '../hooks/lib/record'
 
 /** A row of the status table: the cell that holds its meter. */
@@ -87,7 +87,7 @@ test('enforce: /budget +5% frees the session and resumes it; another session can
 
 test('counting: each request adds the session cost it moved, at the bar it read', async ($, on) => {
   let cost = 500
-  const w = world(on, {}, {}, () => (cost += 0.25))
+  const w = world(on, {}, {}, () => (cost += 0.25), true, CHAT)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   await runStep($)
   await runStep($)
@@ -100,7 +100,7 @@ test('counting: each request adds the session cost it moved, at the bar it read'
 /** A session whose requests each cost $10 and move the week's bar a point, the first one read at 40. */
 function spending(on: Parameters<typeof world>[0]) {
   const seen = { cost: 0, bar: 39 }
-  const w = world(on, {}, {}, () => seen.cost, true, { reading: () => ({ value: seen.bar, resetsAt: RESET }) })
+  const w = world(on, {}, {}, () => seen.cost, true, { ...CHAT, reading: () => ({ value: seen.bar, resetsAt: RESET }) })
   const request = async ($: Parameters<typeof runStep>[0], agentId?: string) => {
     seen.cost += 10
     seen.bar += 1
@@ -214,7 +214,7 @@ test('the ranking labels a session by its folder and first message, without tags
     [`s:${SID}`]: overQuota(3),
     's:sid-bbbb-0002': other('sid-bbbb-0002', '/home/someone/api-server', '<bash-input>ls | grep *_x_*</bash-input>'),
     's:sid-cccc-0003': other('sid-cccc-0003', '/home/someone/web_app', '<artifact-view-context artifact="9f83"> {"contex'),
-  })
+  }, {}, () => 500, true, CHAT)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const status = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
   expect(status.text).toContain('| api-server · ! ls \\| grep \\*\\_x\\_\\* |')
@@ -466,7 +466,7 @@ test('a block first seen by /budget help is told: the help says nothing of it', 
 
 test('without an account id, a new session counts no week until its first reading', async ($, on) => {
   // one account, the id withheld: another session of it is at 40% of the same week
-  world(on, { 's:sid-bbbb-0002': other('sid-bbbb-0002', '/home/someone/api-server', 'fix the login', 3) }, {}, () => 500, true, { withheld: true })
+  world(on, { 's:sid-bbbb-0002': other('sid-bbbb-0002', '/home/someone/api-server', 'fix the login', 3) }, {}, () => 500, true, { ...CHAT, withheld: true })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const before = await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })
   expect(before.text).toContain('not measured yet')
@@ -492,7 +492,7 @@ function tree(): Record<string, unknown> {
 }
 
 test('/budget status shows this session with the ones it started, and one line for the rest', async ($, on) => {
-  world(on, tree(), {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  world(on, tree(), {}, () => 500, true, { ...CHAT, env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const text = (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
   const rows = text.split('\n').filter(l => METER_CELL.test(l))
@@ -526,7 +526,7 @@ test('a session that started none, once the store links some, shows itself and t
   // the session is not in the tree: the desktop app gave it no id
   const store = tree()
   store[`s:${SID}`] = { ...(store[`s:${SID}`] as object), host: null }
-  world(on, store)
+  world(on, store, {}, () => 500, true, CHAT)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const text = (await $.command.run({ command: 'budget', args: '', origin: PERSON, presentation: PRESENTATION })).text ?? ''
   expect(text).toContain('**This session** · work')
@@ -540,7 +540,7 @@ test("sessions are named by the sidebar's title, read from their transcript", as
   const store = tree()
   store['s:sid-kid-0001'] = { ...(store['s:sid-kid-0001'] as object), title: 'Fix the login form for good' }
   const files = { [TRANSCRIPT]: '{"type":"user"}\n' + titled('Budget per session') + '{"type":"assistant"}\n' }
-  world(on, store, files, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  world(on, store, files, () => 500, true, { ...CHAT, env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   expect(store[`s:${SID}`]).toMatchObject({ title: 'Budget per session' })
   const text = (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
@@ -584,7 +584,7 @@ function earlier(points: number, more: object = {}): Record<string, unknown> {
 
 test('a new record of the same app session goes on from the earlier one: one quota, one row', async ($, on) => {
   const store = earlier(6, { extra: 5, warned: 1 })
-  const w = world(on, store, {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  const w = world(on, store, {}, () => 500, true, { ...CHAT, env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const old = store['s:sid-old-0001'] as { week: string; resetsAt: number }
   expect(store[`s:${SID}`]).toMatchObject({ joined: true, parent: PARENT, title: 'Budget per session', extra: 5, warned: 1, week: old.week })
@@ -634,7 +634,7 @@ test('a record of an earlier version keeps its own week, and takes the quota ove
 
 test("/budget reset in a new record is not undone by the earlier record's quota, in the header or in the row", async ($, on) => {
   const store = earlier(6, { quota: { unit: 'pct', value: 20 }, extra: 5 })
-  world(on, store, {}, () => 500, true, { env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
+  world(on, store, {}, () => 500, true, { ...CHAT, env: { CLAUDE_CODE_HOST_SESSION_ID: CHILD } })
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   const status = async () => (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
   const rows = (text: string) => text.split('\n').filter(l => METER_CELL.test(l))
@@ -670,7 +670,7 @@ test('enforce: a quota raised past one record but not past both keeps the sessio
 
 test('outside the desktop app two records never count as one', async ($, on) => {
   const store = earlier(12, { host: null })
-  world(on, store)
+  world(on, store, {}, () => 500, true, CHAT)
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   expect(store[`s:${SID}`]).toMatchObject({ joined: true, extra: 0, parent: null, title: null })
   const status = async () => (await $.command.run({ command: 'budget', args: 'status', origin: PERSON, presentation: PRESENTATION })).text ?? ''
