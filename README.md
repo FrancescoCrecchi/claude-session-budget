@@ -2,6 +2,10 @@
 
 Stop one Claude Code session from eating your week.
 
+![A Claude Code session running subagents is warned, then stopped at its 10% quota; /budget status shows what each session used, and /budget +5% lets it pick up where it stopped](docs/demo.gif)
+
+<sub>An illustration, not a screen recording: the sessions and numbers are samples.</sub>
+
 Run five sessions in parallel and one of them can quietly eat a third of your
 week. session-budget is a Claude Code mod that gives each session a quota of
 your plan's weekly limit and stops it there. It watches every model request of
