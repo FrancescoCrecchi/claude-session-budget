@@ -268,8 +268,10 @@ at the next turn. The row is requested.
 - The engine's `$.fs` takes absolute paths; where a mod may go is an `fs.*`
   hook's to say (2.1.334's types). Seen live on 2026-12-11: every session
   logged `folders=1`, the engine let the mod list and read the standard app's
-  folder. Not yet seen live: a session archived, then one deleted, leaving the
-  band of the session that started it.
+  folder. Seen live on 2026-12-14 in the standard app: a side session
+  archived left the band of the session that started it about 30 seconds
+  later (`gone archived=1`), and came back when it was restored
+  (`archived=0`). Not yet seen live: a session deleted.
 - The app's record of a session names the one that started it,
   `spawnedFrom.sessionId` (with `taskId`, `title`, and for side sessions
   `sideSession`, `name`, `btw`, `userFork`): 25 of 402 records on 2026-12-14,
